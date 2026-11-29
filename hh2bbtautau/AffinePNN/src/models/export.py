@@ -8,8 +8,9 @@ Salva em um único diretório versionado (`outputs/exported_models/<ModelName>/`
 5. `<Name>_end2end_raw.onnx`         — Grafo ONNX End-to-End Físico Autossuficiente: recebe diretamente as
                                        49 features contínuas brutas (GeV/scores), as 7 categóricas brutas do CMS
                                        e `kappa_lambda` físico bruto (sem precisar de CSV/JSON externos em C++/Python!),
-                                       executando mascaramento de objetos ausentes, `sign(x)*log1p(|x|)` na MET cov,
-                                       z-score, mapeamento categórico e `kappa / kappa_norm` dentro do próprio grafo ONNX.
+                                       executando sanitização de NaN/Inf, mascaramento de objetos ausentes,
+                                       `sign(x)*log1p(|x|)` na MET cov, z-score, mapeamento categórico e
+                                       `kappa / kappa_norm` dentro do próprio grafo ONNX.
 6. `learned_parameters_<Name>.npz`   — Todos os pesos aprendidos exportados como arrays NumPy nomeados
                                        (incluindo combinações de partículas/referenciais do LBN e escalas/biases afins).
 7. `architecture_<Name>.json`        — Configuração completa da arquitetura e tabela detalhada por camada.
@@ -135,6 +136,88 @@ def _attach_onnx_metadata(onnx_path: Path, metadata: dict[str, str]) -> None:
     onnx.save(onnx_model, str(onnx_path))
 
 
+def _prepend_onnx_finite_sanitizer(
+    onnx_path: Path,
+    input_name: str = "raw_continuous",
+    replacement_value: float = -99999.0,
+) -> None:
+    """Insere nós ONNX nativos (IsNaN/IsInf/Or/Where) na entrada contínua.
+
+    O `tf2onnx` decompõe `tf.where` (`SelectV2`) em `Cast/Mul/Add`; como `NaN * 0.0 = NaN`
+    e `Inf * 0.0 = NaN` em IEEE-754, valores não-finitos se propagavam mesmo mascarados.
+    Substituir NaN/Inf por um sentinela finito via operador `Where` nativo do ONNX garante
+    que nenhum `NaN`/`Inf` chegue aos nós gerados pelo `tf2onnx`.
+    """
+    import onnx
+    from onnx import TensorProto, helper
+
+    onnx_model = onnx.load(str(onnx_path))
+    graph = onnx_model.graph
+
+    if not any(inp.name == input_name for inp in graph.input):
+        raise ValueError(f"Entrada ONNX '{input_name}' não encontrada em {onnx_path}")
+
+    sanitized_name = f"{input_name}__finite"
+    sentinel_name = f"{input_name}__nonfinite_sentinel"
+
+    def _rewrite_graph_inputs(g) -> None:
+        for node in g.node:
+            for idx, inp in enumerate(node.input):
+                if inp == input_name:
+                    node.input[idx] = sanitized_name
+            for attr in node.attribute:
+                if attr.type == onnx.AttributeProto.GRAPH:
+                    _rewrite_graph_inputs(attr.g)
+                elif attr.type == onnx.AttributeProto.GRAPHS:
+                    for sub_g in attr.graphs:
+                        _rewrite_graph_inputs(sub_g)
+
+    _rewrite_graph_inputs(graph)
+
+    sentinel_init = helper.make_tensor(
+        name=sentinel_name,
+        data_type=TensorProto.FLOAT,
+        dims=[],
+        vals=[float(replacement_value)],
+    )
+    graph.initializer.append(sentinel_init)
+
+    sanitize_nodes = [
+        helper.make_node(
+            "IsNaN",
+            inputs=[input_name],
+            outputs=[f"{input_name}__is_nan"],
+            name=f"sanitize_{input_name}_isnan",
+        ),
+        helper.make_node(
+            "IsInf",
+            inputs=[input_name],
+            outputs=[f"{input_name}__is_inf"],
+            name=f"sanitize_{input_name}_isinf",
+            detect_negative=1,
+            detect_positive=1,
+        ),
+        helper.make_node(
+            "Or",
+            inputs=[f"{input_name}__is_nan", f"{input_name}__is_inf"],
+            outputs=[f"{input_name}__is_nonfinite"],
+            name=f"sanitize_{input_name}_or",
+        ),
+        helper.make_node(
+            "Where",
+            inputs=[f"{input_name}__is_nonfinite", sentinel_name, input_name],
+            outputs=[sanitized_name],
+            name=f"sanitize_{input_name}_where",
+        ),
+    ]
+
+    for idx, node in enumerate(sanitize_nodes):
+        graph.node.insert(idx, node)
+
+    onnx.checker.check_model(onnx_model)
+    onnx.save(onnx_model, str(onnx_path))
+
+
 def export_preprocessed_onnx(
     model: keras.Model,
     onnx_path: Path,
@@ -189,11 +272,11 @@ def export_end2end_raw_onnx(
     """Constrói e exporta um grafo ONNX End-to-End que embute TODO o pré-processamento físico e estatístico.
 
     Entradas do grafo ONNX:
-      - `raw_continuous`   : float32 `[batch, 49]` (valores físicos brutos dos Parquets/NanoAOD)
-      - `raw_categorical`  : int32   `[batch, 7]`  (inteiros brutos das 7 variáveis categóricas)
-      - `raw_kappa_lambda` : float32 `[batch, 1]`  (valor físico real de κ_λ, ex.: 0.0, 1.0, 2.45, 5.0)
+    - `raw_continuous`   : float32 `[batch, 49]` (valores físicos brutos dos Parquets/NanoAOD)
+    - `raw_categorical`  : int32   `[batch, 7]`  (inteiros brutos das 7 variáveis categóricas)
+    - `raw_kappa_lambda` : float32 `[batch, 1]`  (valor físico real de κ_λ, ex.: 0.0, 1.0, 2.45, 5.0)
     Saída:
-      - `class_probs`      : float32 `[batch, 3]`  (`[P(DY), P(ttbar), P(HH)]`)
+    - `class_probs`      : float32 `[batch, 3]`  (`[P(DY), P(ttbar), P(HH)]`)
     """
     from keras.src.export.tf2onnx_lib import patch_tf2onnx
     import tf2onnx
@@ -202,6 +285,9 @@ def export_end2end_raw_onnx(
     cont_cols: list[str] = list(scaler.features)
     cat_cols: list[str] = list(cat_preprocessor.categorical_features)
     sentinels = [float(s) for s in fcfg.get("sentinels", [-99999.0, -9999.0, -999.0])]
+    if not sentinels:
+        sentinels = [-99999.0]
+    nonfinite_sentinel = sentinels[0]
     cov_cols = set(fcfg.get("cov_cols", []))
     missing_masks: dict[str, str] = dict(fcfg.get("missing_object_masks", {}))
     kappa_norm = float(cfg["physics"]["kappa_norm"])
@@ -247,6 +333,8 @@ def export_end2end_raw_onnx(
 
     @tf.function
     def forward_end2end(raw_continuous, raw_categorical, raw_kappa_lambda):
+        zero_f = tf.constant(0.0, dtype=tf.float32)
+
         is_valid = tf.math.is_finite(raw_continuous)
         for sv in sentinels:
             is_valid = tf.logical_and(
@@ -260,7 +348,7 @@ def export_end2end_raw_onnx(
             mask_drop = tf.logical_and(flag_zero, affected_tf)
             is_valid = tf.logical_and(is_valid, tf.logical_not(mask_drop))
 
-        b1_p4_zero_mask = tf.zeros_like(is_valid)
+        b1_p4_zero_mask = None
         if has_pair_cat_idx is not None and (bjet1_p4_np.any() or bjet1_aux_np.any()):
             no_pair_tf = tf.equal(raw_categorical[:, has_pair_cat_idx : has_pair_cat_idx + 1], 0)
             if mask_bjet1_always:
@@ -273,9 +361,12 @@ def export_end2end_raw_onnx(
                         b1_e_invalid,
                         tf.equal(b1_e_raw, tf.constant(sv, dtype=tf.float32)),
                     )
-                b1_missing_ev = tf.logical_and(no_pair_tf, tf.logical_or(b1_e_invalid, b1_e_raw <= 0.0))
+                b1_missing_ev = tf.logical_and(
+                    no_pair_tf,
+                    tf.logical_or(b1_e_invalid, b1_e_raw <= 0.0),
+                )
             else:
-                b1_missing_ev = tf.zeros_like(no_pair_tf)
+                b1_missing_ev = tf.logical_and(no_pair_tf, tf.constant(False, dtype=tf.bool))
 
             if bjet1_aux_np.any():
                 # Scores auxiliares ausentes viram z = 0 após padronização (idêntico a NaN -> 0 no FeatureScaler)
@@ -286,20 +377,23 @@ def export_end2end_raw_onnx(
                 b1_p4_zero_mask = tf.logical_and(b1_missing_ev, tf.constant(bjet1_p4_np, dtype=tf.bool))
                 is_valid = tf.logical_or(is_valid, b1_p4_zero_mask)
 
-        x_safe = tf.where(is_valid, raw_continuous, tf.zeros_like(raw_continuous))
-        x_safe = tf.where(b1_p4_zero_mask, tf.zeros_like(x_safe), x_safe)
+        x_safe = tf.where(is_valid, raw_continuous, zero_f)
+        if b1_p4_zero_mask is not None:
+            x_safe = tf.where(b1_p4_zero_mask, zero_f, x_safe)
+
         abs_x = tf.math.abs(x_safe)
+        small_x = tf.minimum(abs_x, tf.constant(1.0, dtype=tf.float32))
         # Equivalente exato em float32 a log1p(|x|) usando apenas operadores ONNX nativos (Log, Where, Square)
         log1p_abs = tf.where(
             abs_x < 1e-4,
-            abs_x - 0.5 * tf.square(abs_x),
+            small_x - 0.5 * tf.square(small_x),
             tf.math.log(1.0 + abs_x),
         )
         x_cov = tf.math.sign(x_safe) * log1p_abs
         x_pre = tf.where(tf.constant(cov_mask_np, dtype=tf.bool), x_cov, x_safe)
 
         z = (x_pre - tf.constant(mean_np, dtype=tf.float32)) / tf.constant(std_np, dtype=tf.float32)
-        x_cont_norm = tf.where(is_valid, z, tf.zeros_like(z))
+        x_cont_norm = tf.where(is_valid, z, zero_f)
 
         cat_encoded_tensors = []
         for i, (k_vals, k_idxs, unk_idx) in enumerate(cat_tables):
@@ -322,6 +416,13 @@ def export_end2end_raw_onnx(
         input_signature=specs,
         opset=int(opset),
         output_path=str(onnx_path),
+    )
+
+    # Sanitização nativa ONNX contra NaN/Inf antes do bloco convertido pelo tf2onnx
+    _prepend_onnx_finite_sanitizer(
+        onnx_path,
+        input_name="raw_continuous",
+        replacement_value=nonfinite_sentinel,
     )
 
     if metadata:
@@ -443,14 +544,23 @@ def verify_onnx_parity(
         for j, c in enumerate(cat_cols):
             raw_cat_cols[c] = raw_cat_mat[:, j].copy()
 
-    # Injeta sentinela adicional em feature contínua auxiliar para testar limpeza interna do grafo End-to-End
+    # Injeta sentinela, NaN e Inf para garantir que o grafo End-to-End nunca propaga NaN
     raw_cont[1, 0] = -9999.0
+    if has_forced_topologies:
+        fat_idxs = [cont_cols.index(c) for c in cont_cols if c.startswith("reg_dnn_moe_fatjet_")]
+        if fat_idxs:
+            raw_cont[2, fat_idxs] = np.nan  # evento 0-jet sem FatJet com NaN explícito
+    if n_test_samples > 82:
+        raw_cont[80, 0] = np.nan
+        raw_cont[81, 0] = np.inf
+
     raw_kappa = rng.choice(np.asarray(kgrid, dtype=np.float32), size=(n_test_samples, 1))
 
     # Caminho 1: Pipeline Python + Keras
     df_raw = pd.DataFrame(raw_cont, columns=cont_cols)
     for c, arr in raw_cat_cols.items():
         df_raw[c] = arr
+    df_raw[cont_cols] = df_raw[cont_cols].replace([np.inf, -np.inf], np.nan)
     for sv in cfg["features"].get("sentinels", [-99999.0, -9999.0, -999.0]):
         df_raw[cont_cols] = df_raw[cont_cols].replace(sv, np.nan)
 
@@ -514,7 +624,7 @@ def verify_onnx_parity(
         ort_pre_inputs[f"cat_{sc}"] = keras_inputs[f"cat_{sc}"]
     probs_onnx_pre = sess_pre.run(["class_probs"], ort_pre_inputs)[0]
 
-    # Caminho 3: ONNX End-to-End (direto nos arrays brutos com sentinela e objetos ausentes!)
+    # Caminho 3: ONNX End-to-End (direto nos arrays brutos com sentinela, NaN, Inf e objetos ausentes!)
     sess_e2e = ort.InferenceSession(str(end2end_onnx_path), providers=["CPUExecutionProvider"])
     probs_onnx_e2e = sess_e2e.run(
         ["class_probs"],
@@ -534,9 +644,18 @@ def verify_onnx_parity(
     max_diff_e2e = float(diff_e2e.max())
     max_diff_pair = float(diff_onnx_pair.max())
 
-    if max_diff_pre > atol or max_diff_e2e > atol:
+    if (
+        not np.isfinite(probs_keras).all()
+        or not np.isfinite(probs_onnx_pre).all()
+        or not np.isfinite(probs_onnx_e2e).all()
+        or max_diff_pre > atol
+        or max_diff_e2e > atol
+    ):
         raise AssertionError(
-            f"Divergência numérica FP32 acima da tolerância ({atol}) na exportação ONNX! "
+            f"Divergência numérica FP32 ou saída não-finita na exportação ONNX (tol={atol})! "
+            f"finite_keras={bool(np.isfinite(probs_keras).all())}, "
+            f"finite_pre={bool(np.isfinite(probs_onnx_pre).all())}, "
+            f"finite_e2e={bool(np.isfinite(probs_onnx_e2e).all())}, "
             f"max_diff_preprocessed={max_diff_pre:.3e}, max_diff_end2end={max_diff_e2e:.3e}"
         )
 
@@ -594,7 +713,10 @@ class ONNXModelPredictor:
         n = len(df)
         raw_cont = df[self.continuous_features].to_numpy(np.float32)
         raw_cat = np.column_stack(
-            [np.round(df[c].to_numpy(np.float64)).astype(np.int32) for c in self.categorical_features]
+            [
+                np.round(np.nan_to_num(df[c].to_numpy(np.float64), nan=-99999.0)).astype(np.int32)
+                for c in self.categorical_features
+            ]
         )
         if np.ndim(kappa_lambda) == 0:
             raw_k = np.full((n, 1), float(kappa_lambda), dtype=np.float32)

@@ -178,47 +178,119 @@ class FourVectorsFromFeatures(keras.layers.Layer):
         return cfg
 
 
+
 @keras.utils.register_keras_serializable(package="affinepnn")
 class LorentzBoostNetwork(keras.layers.Layer):
     """Camada LBN (Erdmann et al. / AN-25-103 Seção 5.3.3):
     Combina linearmente N 4-vetores em M partículas compostas e M referenciais de repouso,
-    aplicando boosts de Lorentz explícitos (saída M x 4)."""
+    aplicando boosts de Lorentz explícitos (saída M x 4).
 
-    def __init__(self, n_particles: int = 5, n_combined: int = 10, eps: float = 1e-3, **kwargs):
+    O cálculo é realizado explicitamente em float32, independentemente
+    da política de precisão da camada.
+
+    gamma_max limita o fator de Lorentz e impede boosts numericamente
+    instáveis.
+    """
+
+    def __init__(
+        self,
+        n_particles: int = 5,
+        n_combined: int = 10,
+        eps: float = 1e-3,
+        gamma_max: float = 50.0,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         self.n_particles = int(n_particles)
         self.n_combined = int(n_combined)
         self.eps = float(eps)
+        self.gamma_max = float(gamma_max)
+
+        if self.eps <= 0:
+            raise ValueError("eps deve ser positivo.")
+        if self.gamma_max <= 1.0:
+            raise ValueError("gamma_max deve ser maior que 1.")
 
     def build(self, input_shape):
         init = keras.initializers.RandomUniform(minval=0.0, maxval=1.0)
+
         self.w_particles = self.add_weight(
             name="particle_weights",
             shape=(self.n_particles, self.n_combined),
             initializer=init,
             trainable=True,
         )
+
         self.w_restframes = self.add_weight(
             name="restframe_weights",
             shape=(self.n_particles, self.n_combined),
             initializer=init,
             trainable=True,
         )
+
         super().build(input_shape)
 
     def call(self, x):
         ops = keras.ops
-        P = ops.einsum("bnc,nm->bmc", x, ops.abs(self.w_particles))
-        R = ops.einsum("bnc,nm->bmc", x, ops.abs(self.w_restframes))
+
+        # Força float32 em todo o cálculo do boost, inclusive os pesos.
+        x32 = ops.cast(x, "float32")
+        w_particles = ops.cast(ops.abs(self.w_particles), "float32")
+        w_restframes = ops.cast(ops.abs(self.w_restframes), "float32")
+
+        P = ops.einsum("bnc,nm->bmc", x32, w_particles)
+        R = ops.einsum("bnc,nm->bmc", x32, w_restframes)
+
         E_r, p_r = ops.split(R, [1], axis=-1)
         E_p, p_p = ops.split(P, [1], axis=-1)
-        m2 = ops.maximum(ops.square(E_r) - ops.sum(ops.square(p_r), axis=-1, keepdims=True), self.eps)
-        gamma = E_r / ops.sqrt(m2)
-        beta = p_r / ops.maximum(E_r, self.eps)
-        bp = ops.sum(beta * p_p, axis=-1, keepdims=True)
+
+        # Norma espacial do referencial de repouso.
+        p_r2 = ops.sum(
+            ops.square(p_r),
+            axis=-1,
+            keepdims=True,
+        )
+
+        # Energia positiva e limitada inferiormente.
+        E_r_safe = ops.maximum(E_r, self.eps)
+
+        # Impõe gamma <= gamma_max:
+        # gamma = E_eff / m <= gamma_max.
+        m2_min = ops.maximum(
+            self.eps,
+            ops.square(E_r_safe / self.gamma_max),
+        )
+
+        # Massa invariante protegida contra valores não físicos.
+        m2 = ops.maximum(
+            ops.square(E_r_safe) - p_r2,
+            m2_min,
+        )
+
+        # Reconstrói a energia para garantir beta^2 < 1.
+        E_eff = ops.sqrt(p_r2 + m2)
+
+        gamma = E_eff / ops.sqrt(m2)
+        beta = p_r / E_eff
+
+        # Boost de Lorentz.
+        bp = ops.sum(
+            beta * p_p,
+            axis=-1,
+            keepdims=True,
+        )
+
         E_new = gamma * (E_p - bp)
-        p_new = p_p + (gamma * gamma / (gamma + 1.0) * bp - gamma * E_p) * beta
-        return ops.concatenate([E_new, p_new], axis=-1)
+
+        p_new = p_p + (
+            gamma * gamma / (gamma + 1.0) * bp
+            - gamma * E_p
+        ) * beta
+
+        return ops.concatenate(
+            [E_new, p_new],
+            axis=-1,
+        )
 
     def compute_output_shape(self, input_shape):
         return (input_shape[0], self.n_combined, 4)
@@ -230,9 +302,11 @@ class LorentzBoostNetwork(keras.layers.Layer):
                 "n_particles": self.n_particles,
                 "n_combined": self.n_combined,
                 "eps": self.eps,
+                "gamma_max": self.gamma_max,
             }
         )
         return cfg
+
 
 
 @keras.utils.register_keras_serializable(package="affinepnn")

@@ -13,7 +13,7 @@ paths:
 data:
   eras: ["22pre", "22post", "23pre", "23post"]
   groups: ["dy", "tt", "hh_ggf_kl0", "hh_ggf_kl1", "hh_ggf_kl2p45", "hh_ggf_kl5"]
-  max_events_per_file: 1000000    # null = lê todos os eventos de cada arquivo parquet
+  max_events_per_file: 4000000    # null = lê todos os eventos de cada arquivo parquet
   chunk_size: 200000
   split_fractions:
     train: 0.60
