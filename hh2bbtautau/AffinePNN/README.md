@@ -19,7 +19,7 @@ Projeto modular de Mestrado (UERJ / CMS) que implementa uma **Rede Neural Parame
 
 ```text
 ├── configs/
-│   ├── default.yaml                # Manifesto principal que agrega as configurações
+│   ├── default.yaml                # Arquivo principal de configuração central
 │   ├── features.yaml               # 49 features contínuas + 7 categóricas (Tabela 29 da AN-25-103)
 │   ├── affine.yaml                 # Arquitetura AffinePNN (LBN + DenseNet + AffineConditioning)
 │   ├── dnn_an.yaml                 # Baseline DNN da AN-25-103 (Single-NN sem κ_λ)
