@@ -76,6 +76,7 @@ def run_full_evaluation(
     thr = float(ecfg.get("threshold", 0.5))
     n_boot = int(ecfg.get("n_boot", 100))
     eff_pts = ecfg.get("sig_eff_points", [0.5, 0.8])
+    yield_eff_pts = ecfg.get("yield_eff_points", [round(0.1 * i, 2) for i in range(11)])
 
     ev_df = data.splits[eval_split]
     ev_xc = data.x_cont[eval_split]
@@ -115,7 +116,7 @@ def run_full_evaluation(
         t = summarize_scores(sc, thr=thr, sig_eff_points=eff_pts, n_boot=n_boot, seed=cfg["seed"])
         t["modelo"] = name
         tables[name] = t
-        yields_tables[name] = physical_yields(sc, eff_points=eff_pts)
+        yields_tables[name] = physical_yields(sc, eff_points=yield_eff_pts)
         sig_ratio_tables[name] = significance_ratio_table(sc)
 
     if verbose:

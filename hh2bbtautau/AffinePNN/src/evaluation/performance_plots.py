@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.evaluation.plotting import MODEL_COLORS, MODEL_STYLES, _finalize_fig
+from src.evaluation.plotting import MODEL_COLORS, MODEL_STYLES, _finalize_fig, _fs, LEGEND_MULTICOL_FS
 from src.evaluation.roc import auc_from_roc, prepare_non_negative_weights, unique_roc_for_interp, weighted_roc
 
 ScoresDict = dict[str, dict[float, dict[str, np.ndarray]]]
@@ -36,8 +36,8 @@ METRIC_LABELS = {
     "precision": "Precision",
     "recall": r"Recall ($\epsilon_S$)",
     "f1": "F1-score",
-    "eps_b": r"Eficiência de fundo $\epsilon_B$",
-    "accuracy": "Acurácia balanceada",
+    "eps_b": r"Background efficiency $\epsilon_B$",
+    "accuracy": "Balanced accuracy",
 }
 METRIC_COLORS = {"precision": "#1f77b4", "recall": "#2ca02c", "f1": "#d62728"}
 
@@ -68,7 +68,7 @@ def _resolve(scores: ScoresDict, models: Sequence[str] | None, kappas: Sequence[
     names = list(models) if models else list(scores.keys())
     missing = [m for m in names if m not in scores]
     if missing:
-        raise KeyError(f"Modelos ausentes em `scores`: {missing}. Disponíveis: {list(scores)}")
+        raise KeyError(f"Models missing in `scores`: {missing}. Available: {list(scores)}")
     ks = [float(k) for k in kappas] if kappas is not None else [float(k) for k in scores[names[0]].keys()]
     return names, ks
 
@@ -77,7 +77,7 @@ def _get(scores: ScoresDict, name: str, k: float) -> dict[str, np.ndarray]:
     for kk, d in scores[name].items():
         if np.isclose(float(kk), float(k)):
             return d
-    raise KeyError(f"κ_λ = {k} não encontrado para o modelo {name}")
+    raise KeyError(f"κ_λ = {k} not found for model {name}")
 
 
 def _title_models(names: Sequence[str]) -> str:
@@ -225,26 +225,26 @@ def plot_metric_vs_score_cmp(
     """Uma métrica (precision | recall | f1 | eps_b | accuracy) vs score, um painel por κ_λ, uma curva por modelo."""
     names, ks = _resolve(scores, models, kappas)
     curves = _curves(scores, names, ks, mode, n_thr)
-    fig, axes = plt.subplots(1, len(ks), figsize=(4.4 * len(ks), 4.2), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(ks), figsize=_fs((4.4 * len(ks), 4.2)), sharey=True, squeeze=False)
     for j, k in enumerate(ks):
         ax = axes[0, j]
         for i, n in enumerate(names):
             c = curves[n][k]
             lab = n
             if metric == "f1":
-                lab = f"{n} (máx {c['best_f1']:.3f} @ {c['best_thr']:.2f})"
+                lab = f"{n} (max {c['best_f1']:.3f} @ {c['best_thr']:.2f})"
             ax.plot(c["thr"], c[metric], color=_model_color(n, i), ls=_model_style(n, i), lw=2.0, label=lab)
             if metric == "f1":
                 ax.plot(c["best_thr"], c["best_f1"], "o", color=_model_color(n, i), ms=5)
-        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontsize=11, fontweight="bold")
-        ax.set_xlabel(r"Corte no score da rede $P(\mathrm{HH})$")
+        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
+        ax.set_xlabel(r"Cut on network score $P(\mathrm{HH})$")
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.0, 1.03)
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=7.8, loc="best")
+        ax.legend(loc="best")
     axes[0, 0].set_ylabel(METRIC_LABELS.get(metric, metric))
     sfx = f" — {split_label}" if split_label else ""
-    fig.suptitle(f"{METRIC_LABELS.get(metric, metric)} vs score — {_title_models(names)}{sfx}", fontsize=12.5, fontweight="bold", y=1.03)
+    fig.suptitle(f"{METRIC_LABELS.get(metric, metric)} vs score — {_title_models(names)}{sfx}", fontweight="bold", y=1.03)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -262,22 +262,22 @@ def plot_metric_vs_score_kappas(
     """Rede pura: uma métrica vs score com todas as hipóteses de κ_λ sobrepostas no mesmo eixo."""
     names, ks = _resolve(scores, [model_name], kappas)
     curves = _curves(scores, names, ks, mode, n_thr)[model_name]
-    fig, ax = plt.subplots(figsize=(6.8, 4.6))
+    fig, ax = plt.subplots(figsize=_fs((6.8, 4.6)))
     for i, k in enumerate(ks):
         c = curves[k]
         lab = rf"$\kappa_\lambda={k:g}$"
         if metric == "f1":
-            lab += f" (máx {c['best_f1']:.3f} @ {c['best_thr']:.2f})"
+            lab += f" (max {c['best_f1']:.3f} @ {c['best_thr']:.2f})"
         ax.plot(c["thr"], c[metric], color=_kappa_color(k, i), lw=2.0, label=lab)
         if metric == "f1":
             ax.plot(c["best_thr"], c["best_f1"], "o", color=_kappa_color(k, i), ms=5)
-    ax.set_xlabel(r"Corte no score da rede $P(\mathrm{HH})$")
+    ax.set_xlabel(r"Cut on network score $P(\mathrm{HH})$")
     ax.set_ylabel(METRIC_LABELS.get(metric, metric))
     ax.set_xlim(0.0, 1.0)
     ax.set_ylim(0.0, 1.03)
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8.5)
-    ax.set_title(f"{model_name}: {METRIC_LABELS.get(metric, metric)} vs score (todas as hipóteses)", fontweight="bold")
+    ax.legend()
+    ax.set_title(f"{model_name}: {METRIC_LABELS.get(metric, metric)} vs score (all hypotheses)", fontweight="bold")
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -295,7 +295,7 @@ def plot_prf1_vs_score(
     """Precision + Recall + F1 no mesmo painel (um painel por κ_λ). Modelos diferenciados pelo estilo de linha."""
     names, ks = _resolve(scores, models, kappas)
     curves = _curves(scores, names, ks, mode, n_thr)
-    fig, axes = plt.subplots(1, len(ks), figsize=(4.6 * len(ks), 4.4), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(ks), figsize=_fs((4.6 * len(ks), 4.4)), sharey=True, squeeze=False)
     for j, k in enumerate(ks):
         ax = axes[0, j]
         for i, n in enumerate(names):
@@ -307,15 +307,15 @@ def plot_prf1_vs_score(
                         label=f"{METRIC_LABELS[met].split(' (')[0]} ({short})" if len(names) > 1 else METRIC_LABELS[met].split(" (")[0])
             ax.axvline(c["best_thr"], color="gray", ls=ls, lw=0.9, alpha=0.7)
             ax.plot(c["best_thr"], c["best_f1"], "o", color=METRIC_COLORS["f1"], ms=5)
-        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontsize=11, fontweight="bold")
-        ax.set_xlabel(r"Corte no score da rede $P(\mathrm{HH})$")
+        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
+        ax.set_xlabel(r"Cut on network score $P(\mathrm{HH})$")
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.0, 1.03)
         ax.grid(alpha=0.3)
-    axes[0, 0].set_ylabel("Métrica")
-    axes[0, 0].legend(fontsize=7.6, ncol=1 if len(names) == 1 else 2, loc="lower left")
+    axes[0, 0].set_ylabel("Metric")
+    axes[0, 0].legend(fontsize=LEGEND_MULTICOL_FS, ncol=1 if len(names) == 1 else 2, loc="lower left")
     sfx = f" — {split_label}" if split_label else ""
-    fig.suptitle(f"Precision, Recall e F1 vs score — {_title_models(names)}{sfx}", fontsize=12.5, fontweight="bold", y=1.03)
+    fig.suptitle(f"Precision, Recall and F1 vs score — {_title_models(names)}{sfx}", fontweight="bold", y=1.03)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -332,7 +332,7 @@ def plot_roc_kappa(
 ) -> plt.Figure:
     """ROC de um único κ_λ: (esq.) ε_S vs ε_B linear com AUC_w; (dir.) rejeição 1/ε_B (log) vs ε_S."""
     names, _ = _resolve(scores, models, [kappa])
-    fig, ax = plt.subplots(1, 2, figsize=(12.0, 4.6))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((12.0, 4.6)))
     for i, n in enumerate(names):
         d = _get(scores, n, kappa)
         fpr, tpr = weighted_roc(d["y"], d["s"], d["w"])
@@ -341,23 +341,23 @@ def plot_roc_kappa(
         ax[0].plot(fpr, tpr, color=col, ls=ls, lw=2.0, label=f"{n}: AUC$_w$ = {auc_v:.4f}")
         m = (tpr > 0.02) & (fpr > 0)
         ax[1].plot(tpr[m], 1.0 / fpr[m], color=col, ls=ls, lw=2.0, label=n)
-    ax[0].plot([0, 1], [0, 1], ":", color="gray", lw=1.0, label="Aleatório")
-    ax[0].set_xlabel(r"Eficiência do fundo $\epsilon_B$")
-    ax[0].set_ylabel(r"Eficiência do sinal $\epsilon_S$")
+    ax[0].plot([0, 1], [0, 1], ":", color="gray", lw=1.0, label="Random")
+    ax[0].set_xlabel(r"Background efficiency $\epsilon_B$")
+    ax[0].set_ylabel(r"Signal efficiency $\epsilon_S$")
     ax[0].set_xlim(0, 1)
     ax[0].set_ylim(0, 1.01)
     ax[0].grid(alpha=0.3)
-    ax[0].legend(loc="lower right", fontsize=9)
-    ax[0].set_title(rf"Curva ROC — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
+    ax[0].legend(loc="lower right")
+    ax[0].set_title(rf"ROC Curve — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
 
     ax[1].set_yscale("log")
-    ax[1].set_xlabel(r"Eficiência do sinal $\epsilon_S$")
-    ax[1].set_ylabel(r"Rejeição do fundo $1/\epsilon_B$")
+    ax[1].set_xlabel(r"Signal efficiency $\epsilon_S$")
+    ax[1].set_ylabel(r"Background rejection $1/\epsilon_B$")
     ax[1].set_xlim(0.0, 1.0)
     ax[1].grid(alpha=0.3, which="both")
-    ax[1].legend(fontsize=9)
-    ax[1].set_title(rf"Rejeição vs eficiência — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
-    fig.suptitle(_title_models(names), fontsize=12, fontweight="bold", y=1.02)
+    ax[1].legend()
+    ax[1].set_title(rf"Rejection vs efficiency — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
+    fig.suptitle(_title_models(names), fontweight="bold", y=1.02)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -371,7 +371,7 @@ def plot_roc_all_kappas(
 ) -> plt.Figure:
     """Rede pura: ROC de todas as hipóteses de κ_λ sobrepostas (linear + rejeição log)."""
     _, ks = _resolve(scores, [model_name], kappas)
-    fig, ax = plt.subplots(1, 2, figsize=(12.0, 4.6))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((12.0, 4.6)))
     for i, k in enumerate(ks):
         d = _get(scores, model_name, k)
         fpr, tpr = weighted_roc(d["y"], d["s"], d["w"])
@@ -380,17 +380,17 @@ def plot_roc_all_kappas(
         m = (tpr > 0.02) & (fpr > 0)
         ax[1].plot(tpr[m], 1.0 / fpr[m], color=col, lw=2.0, label=rf"$\kappa_\lambda={k:g}$")
     ax[0].plot([0, 1], [0, 1], ":", color="gray", lw=1.0)
-    ax[0].set_xlabel(r"Eficiência do fundo $\epsilon_B$")
-    ax[0].set_ylabel(r"Eficiência do sinal $\epsilon_S$")
+    ax[0].set_xlabel(r"Background efficiency $\epsilon_B$")
+    ax[0].set_ylabel(r"Signal efficiency $\epsilon_S$")
     ax[0].grid(alpha=0.3)
-    ax[0].legend(loc="lower right", fontsize=8.5)
-    ax[0].set_title(f"{model_name}: ROC por hipótese de κ_λ", fontweight="bold")
+    ax[0].legend(loc="lower right")
+    ax[0].set_title(f"{model_name}: ROC per hypothesis of κ_λ", fontweight="bold")
     ax[1].set_yscale("log")
-    ax[1].set_xlabel(r"Eficiência do sinal $\epsilon_S$")
-    ax[1].set_ylabel(r"Rejeição do fundo $1/\epsilon_B$")
+    ax[1].set_xlabel(r"Signal efficiency $\epsilon_S$")
+    ax[1].set_ylabel(r"Background rejection $1/\epsilon_B$")
     ax[1].grid(alpha=0.3, which="both")
-    ax[1].legend(fontsize=8.5)
-    ax[1].set_title(f"{model_name}: rejeição vs eficiência", fontweight="bold")
+    ax[1].legend()
+    ax[1].set_title(f"{model_name}: rejection vs efficiency", fontweight="bold")
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -469,10 +469,10 @@ def _draw_score_events(
             all_p = np.concatenate(pos_vals)
             ax.set_ylim(max(float(all_p.min()) * 0.3, 1e-6), float(all_p.max()) * 30.0)
         ax.set_xlim(0.0, 1.0)
-        ax.set_xlabel(r"Score da rede $P(\mathrm{HH})$")
+        ax.set_xlabel(r"Network score $P(\mathrm{HH})$")
         ax.set_ylabel(r"Rendimento NLO assinado $|\sum w_{\mathrm{phys}}|$")
         ax.grid(alpha=0.3, which="both")
-        ax.legend(fontsize=7.5, loc="upper center")
+        ax.legend(loc="upper center")
         return
 
     wts = None if mode_eff == "unweighted" else np.clip(np.asarray(w, dtype=np.float64), 0.0, None)
@@ -500,10 +500,10 @@ def _draw_score_events(
     if pos.size:
         ax.set_ylim(max(pos.min() * 0.3, 1e-6), pos.max() * 30)
     ax.set_xlim(0.0, 1.0)
-    ax.set_xlabel(r"Score da rede $P(\mathrm{HH})$")
-    ax.set_ylabel(r"Eventos ponderados ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "Eventos MC (não ponderados)")
+    ax.set_xlabel(r"Network score $P(\mathrm{HH})$")
+    ax.set_ylabel(r"Weighted events ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "MC events (unweighted)")
     ax.grid(alpha=0.3, which="both")
-    ax.legend(fontsize=7.8, loc="upper center")
+    ax.legend(loc="upper center")
 
 
 def plot_score_events_log(
@@ -521,7 +521,7 @@ def plot_score_events_log(
     """Histograma do score (eventos em escala log): fundos empilhados + sinal HH, um painel por modelo."""
     names, _ = _resolve(scores, models, [kappa])
     bins = np.linspace(0.0, 1.0, int(n_bins) + 1)
-    fig, axes = plt.subplots(1, len(names), figsize=(6.4 * len(names), 4.8), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(names), figsize=_fs((6.4 * len(names), 4.8)), sharey=True, squeeze=False)
     for i, n in enumerate(names):
         _draw_score_events(
             axes[0, i], _get(scores, n, kappa), class_labels, bins, weighted, signal_scale, kappa, weight_mode=weight_mode
@@ -548,14 +548,14 @@ def plot_score_events_log_kappas(
     bins = np.linspace(0.0, 1.0, int(n_bins) + 1)
     ncols = min(len(ks), 2)
     nrows = int(np.ceil(len(ks) / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(6.4 * ncols, 4.6 * nrows), squeeze=False)
+    fig, axes = plt.subplots(nrows, ncols, figsize=_fs((6.4 * ncols, 4.6 * nrows)), squeeze=False)
     for j, k in enumerate(ks):
         ax = axes.ravel()[j]
         _draw_score_events(ax, _get(scores, model_name, k), class_labels, bins, weighted, signal_scale, k, weight_mode=weight_mode)
         ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
     for ax in axes.ravel()[len(ks):]:
         ax.axis("off")
-    fig.suptitle(f"{model_name}: score da rede vs eventos (log)", fontsize=13, fontweight="bold", y=1.01)
+    fig.suptitle(f"{model_name}: network score vs events (log)", fontweight="bold", y=1.01)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -573,7 +573,7 @@ def plot_score_events_overlay(
     """Comparação no mesmo eixo: sinal (linha cheia) e fundo total (tracejado) usando `w_clf = max(w_phys, 0)`."""
     names, _ = _resolve(scores, models, [kappa])
     bins = np.linspace(0.0, 1.0, int(n_bins) + 1)
-    fig, ax = plt.subplots(figsize=(7.4, 4.8))
+    fig, ax = plt.subplots(figsize=_fs((7.4, 4.8)))
     for i, n in enumerate(names):
         d = _get(scores, n, kappa)
         y = d["y"].astype(bool)
@@ -584,14 +584,14 @@ def plot_score_events_overlay(
             hs = hs / max(hs.sum(), 1e-30)
             hb = hb / max(hb.sum(), 1e-30)
         col = _model_color(n, i)
-        ax.stairs(hs, bins, color=col, lw=2.2, label=f"Sinal HH — {n}")
-        ax.stairs(hb, bins, color=col, lw=1.8, ls="--", label=f"Fundo (DY+tt) — {n}")
+        ax.stairs(hs, bins, color=col, lw=2.2, label=f"HH signal — {n}")
+        ax.stairs(hb, bins, color=col, lw=1.8, ls="--", label=f"Background (DY+tt) — {n}")
     ax.set_yscale("log")
     ax.set_xlim(0, 1)
-    ax.set_xlabel(r"Score da rede $P(\mathrm{HH})$")
-    ax.set_ylabel("Fração de eventos ($w \\geq 0$)" if density else (r"Eventos ponderados ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "Eventos MC"))
+    ax.set_xlabel(r"Network score $P(\mathrm{HH})$")
+    ax.set_ylabel("Fraction of events ($w \\geq 0$)" if density else (r"Weighted events ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "MC events"))
     ax.grid(alpha=0.3, which="both")
-    ax.legend(fontsize=8.5)
+    ax.legend()
     ax.set_title(rf"{_title_models(names)} — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -611,7 +611,7 @@ def plot_confusion_matrices(
     """Matriz de confusão multiclasse (argmax), normalizada por classe verdadeira e ponderada por w_phys ≥ 0."""
     names, _ = _resolve(scores, models, [kappa])
     cl = sorted(class_labels)
-    fig, axes = plt.subplots(1, len(names), figsize=(4.9 * len(names), 4.3), squeeze=False)
+    fig, axes = plt.subplots(1, len(names), figsize=_fs((4.9 * len(names), 4.3)), squeeze=False)
     for i, n in enumerate(names):
         d = _get(scores, n, kappa)
         pred = d.get("pred_cls", np.argmax(d["probs"], axis=1))
@@ -626,7 +626,7 @@ def plot_confusion_matrices(
         im = ax.imshow(cm, cmap="Blues", vmin=0, vmax=1)
         for a in range(len(cl)):
             for b in range(len(cl)):
-                ax.text(b, a, f"{cm[a, b]:.2f}", ha="center", va="center", color="white" if cm[a, b] > 0.55 else "black", fontsize=10)
+                ax.text(b, a, f"{cm[a, b]:.2f}", ha="center", va="center", color="white" if cm[a, b] > 0.55 else "black", fontsize=16)
         names_cl = [class_labels[c] for c in cl]
         ax.set_xticks(range(len(cl)), names_cl)
         ax.set_yticks(range(len(cl)), names_cl)
@@ -647,8 +647,8 @@ def plot_working_point_summary(
     names = list(dict.fromkeys(table["modelo"]))
     ks = sorted(table["kappa"].unique())
     rej_col = next((c for c in table.columns if c.startswith("rej@effS=0.8")), None) or [c for c in table.columns if c.startswith("rej@")][0]
-    panels = [("best_f1", "Melhor F1-score"), ("best_thr_f1", "Corte ótimo (máx. F1)"), ("auc_w", "AUC$_w$"), (rej_col, f"Rejeição 1/ε_B ({rej_col.split('@')[1]})")]
-    fig, axes = plt.subplots(1, 4, figsize=(19, 4.2))
+    panels = [("best_f1", "Melhor F1-score"), ("best_thr_f1", "Optimal cut (max F1)"), ("auc_w", "AUC$_w$"), (rej_col, f"Rejection 1/ε_B ({rej_col.split('@')[1]})")]
+    fig, axes = plt.subplots(1, 4, figsize=_fs((19, 4.2)))
     x = np.arange(len(ks))
     width = 0.75 / max(len(names), 1)
     for ax, (col, title) in zip(axes, panels):
@@ -657,13 +657,13 @@ def plot_working_point_summary(
             vals = sub[col].to_numpy(np.float64)
             bars = ax.bar(x + (i - (len(names) - 1) / 2) * width, vals, width, color=_model_color(n, i), label=n, alpha=0.9)
             for bb in bars:
-                ax.text(bb.get_x() + bb.get_width() / 2, bb.get_height(), f"{bb.get_height():.3g}", ha="center", va="bottom", fontsize=7.5)
+                ax.text(bb.get_x() + bb.get_width() / 2, bb.get_height(), f"{bb.get_height():.3g}", ha="center", va="bottom", fontsize=12)
         ax.set_xticks(x, [rf"$\kappa_\lambda={k:g}$" for k in ks])
         ax.set_title(title, fontweight="bold")
         ax.grid(alpha=0.3, axis="y")
         if col == rej_col:
             ax.set_yscale("log")
-    axes[0].legend(fontsize=8.5)
+    axes[0].legend()
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 

@@ -45,12 +45,17 @@ from src.evaluation.plotting import (
     plot_roc_and_scores_cmp,
     plot_roc_per_kappa_individual,
     plot_scores_vs_events_log_per_kappa,
+    plot_scores_vs_events_weight_modes,
     plot_seed_stability,
     plot_signal_eff_vs_bkg_rejection,
     plot_significance_ratio,
     plot_threshold_tradeoff_combined,
     plot_threshold_tradeoff_panels,
     plot_training_history,
+)
+from src.evaluation.all_kappas_plots import (
+    plot_all_kappas_models_cmp,
+    plot_scores_vs_events_all_kappas,
 )
 from src.evaluation.roc import (
     auc_from_roc,
@@ -125,6 +130,7 @@ __all__ = [
     "plot_score_events_log_kappas",
     "plot_score_events_overlay",
     "plot_scores_vs_events_log_per_kappa",
+    "plot_scores_vs_events_weight_modes",
     "plot_seed_stability",
     "plot_signal_eff_vs_bkg_rejection",
     "plot_significance_ratio",
@@ -142,5 +148,7 @@ __all__ = [
     "unique_roc_for_interp",
     "univariate_feature_aucs",
     "weighted_roc",
+    "plot_all_kappas_models_cmp",
+    "plot_scores_vs_events_all_kappas",
     "working_point_table",
 ]

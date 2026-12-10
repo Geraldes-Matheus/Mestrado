@@ -43,7 +43,7 @@ def asimov_significance(s: float | np.ndarray, b: float | np.ndarray) -> float |
 
 def physical_yields(
     sc: dict[float, dict[str, np.ndarray]],
-    eff_points: Sequence[float] = (0.5, 0.8, 0.9),
+    eff_points: Sequence[float] = tuple(round(0.1 * i, 2) for i in range(11)),
 ) -> pd.DataFrame:
     """Para cada κ_λ, determina o limiar de score correspondente ao working point `eff_sinal` na
     convenção não-negativa (`w^+ = max(w_phys, 0)`) e avalia nos eventos selecionados:
@@ -71,8 +71,15 @@ def physical_yields(
         s_thr_candidates = s_sig_sorted[last]
 
         for e in eff_points:
-            thr_idx = min(int(np.searchsorted(cum_pos_unique, float(e), side="left")), len(s_thr_candidates) - 1)
-            thr = float(s_thr_candidates[thr_idx])
+            if e <= 0.0:
+                # eficiência 0: nenhum evento passa (S = B = 0 -> S/B e Z_A ficam NaN)
+                thr = float("inf")
+            elif e >= 1.0:
+                # eficiência 1: sem corte (todo o sinal e todo o fundo, com pesos assinados)
+                thr = float("-inf")
+            else:
+                thr_idx = min(int(np.searchsorted(cum_pos_unique, float(e), side="left")), len(s_thr_candidates) - 1)
+                thr = float(s_thr_candidates[thr_idx])
             sel = s >= thr
             sel_sig = y & sel
             sel_bkg = (~y) & sel

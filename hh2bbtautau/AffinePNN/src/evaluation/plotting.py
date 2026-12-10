@@ -30,7 +30,54 @@ MODEL_STYLES = {
 }
 
 
-def _finalize_fig(fig: plt.Figure, save_path: str | Path | None = None, show: bool = True, dpi: int = 160) -> plt.Figure:
+# ==============================================================================
+# ESTILO GLOBAL DE FONTES (CMS-like). Edite aqui para ajustar TODOS os plots.
+# ==============================================================================
+FIG_SCALE = 1.35  # multiplica todos os figsize (aumente se legendas/eixos ficarem apertados)
+LEGEND_MULTICOL_FS = 11.5  # fonte das legendas com várias colunas (ncol>1)
+
+
+def _fs(size: tuple[float, float]) -> tuple[float, float]:
+    return (size[0] * FIG_SCALE, size[1] * FIG_SCALE)
+
+
+def set_cms_style() -> None:
+    plt.rcParams.update(
+        {
+            "font.family": "sans-serif",
+            "font.sans-serif": ["Arial", "DejaVu Sans"],
+            "font.size": 16,
+            "axes.labelsize": 20,
+            "axes.titlesize": 19,
+            "figure.titlesize": 20,
+            "xtick.labelsize": 17,
+            "ytick.labelsize": 18,
+            "legend.fontsize": 12,
+            "legend.title_fontsize": 11,
+            "axes.linewidth": 1.5,
+            "lines.linewidth": 2.5,
+            "xtick.direction": "in",
+            "ytick.direction": "in",
+            "xtick.top": True,
+            "ytick.right": True,
+            "xtick.major.size": 7,
+            "ytick.major.size": 7,
+            "xtick.minor.size": 4,
+            "ytick.minor.size": 4,
+            "xtick.minor.visible": True,
+            "ytick.minor.visible": True,
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "savefig.facecolor": "white",
+            "savefig.dpi": 300,
+        }
+    )
+
+
+set_cms_style()
+
+
+def _finalize_fig(fig: plt.Figure, save_path: str | Path | None = None, show: bool = True, dpi: int = 300) -> plt.Figure:
     if save_path is not None:
         p = Path(save_path)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -48,27 +95,27 @@ def plot_training_history(
     show: bool = True,
 ) -> plt.Figure:
     """Plota curvas de loss de treino / val_loss ponderada e schedule logarítmico de learning rate."""
-    fig, ax = plt.subplots(1, 2, figsize=(12.5, 4.2))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((12.5, 4.2)))
     for name, h in histories.items():
         col = MODEL_COLORS.get(name)
         epochs = np.arange(1, len(h["loss"]) + 1)
-        ax[0].plot(epochs, h["loss"], lw=1.8, color=col, label=f"{name} treino")
+        ax[0].plot(epochs, h["loss"], lw=1.8, color=col, label=f"{name} train")
         if "val_loss" in h:
-            ax[0].plot(epochs, h["val_loss"], "--", lw=1.8, color=col, label=f"{name} val (ponderada)")
+            ax[0].plot(epochs, h["val_loss"], "--", lw=1.8, color=col, label=f"{name} val (weighted)")
         if "learning_rate" in h:
             ax[1].plot(epochs, h["learning_rate"], lw=1.8, color=col, label=name)
 
-    ax[0].set_xlabel("Época")
+    ax[0].set_xlabel("Epoch")
     ax[0].set_ylabel("Cross-Entropy Loss")
-    ax[0].set_title("Histórico de Loss (Treino vs Validação)")
-    ax[0].legend(fontsize=9)
+    ax[0].set_title("Loss History (Train vs Validation)")
+    ax[0].legend()
     ax[0].grid(alpha=0.3)
 
     ax[1].set_yscale("log")
-    ax[1].set_xlabel("Época")
+    ax[1].set_xlabel("Epoch")
     ax[1].set_ylabel("Learning Rate (log)")
-    ax[1].set_title("Decaimento do Learning Rate")
-    ax[1].legend(fontsize=9)
+    ax[1].set_title("Learning Rate Decay")
+    ax[1].legend()
     ax[1].grid(alpha=0.3, which="both")
 
     fig.tight_layout()
@@ -92,7 +139,7 @@ def plot_roc_and_scores_cmp(
     figs: list[plt.Figure] = []
 
     for k in kappas:
-        fig, ax = plt.subplots(1, 2, figsize=(13, 4.4))
+        fig, ax = plt.subplots(1, 2, figsize=_fs((13, 4.4)))
         ax_ins = ax[0].inset_axes([0.42, 0.16, 0.53, 0.48])
 
         for i, m_name in enumerate(model_names):
@@ -105,16 +152,16 @@ def plot_roc_and_scores_cmp(
             ax_ins.plot(fpr, tpr, linestyle=ls, color=col, lw=1.8)
 
         ax[0].plot([0, 1], [0, 1], "--", color="gray", lw=1.0)
-        ax[0].set_xlabel("Eficiência do fundo (ponderada)")
-        ax[0].set_ylabel("Eficiência do sinal")
+        ax[0].set_xlabel("Background efficiency (weighted)")
+        ax[0].set_ylabel("Signal efficiency")
         ax[0].set_title(f"{' vs '.join(model_names)} — ROC, κ_λ = {k:g}")
-        ax[0].legend(loc="lower right", fontsize=9)
+        ax[0].legend(loc="lower right")
         ax[0].grid(alpha=0.3)
 
         ax_ins.set_xlim(0.0, 0.12)
         ax_ins.set_ylim(0.75, 0.98)
-        ax_ins.set_title("Zoom (alta efic.)", fontsize=8)
-        ax_ins.tick_params(labelsize=7)
+        ax_ins.set_title("Zoom (high eff.)", fontsize=13)
+        ax_ins.tick_params(labelsize=11)
         ax_ins.grid(alpha=0.3)
 
         for c, cls_name in class_labels.items():
@@ -138,9 +185,9 @@ def plot_roc_and_scores_cmp(
 
         ax[1].set_yscale("log")
         ax[1].set_xlabel("P(HH)")
-        ax[1].set_ylabel("Densidade (pesos não-negativos)")
-        ax[1].set_title(f"Distribuição de P(HH) por classe, κ_λ = {k:g}")
-        ax[1].legend(ncol=max(len(model_names), 2), fontsize=8.2)
+        ax[1].set_ylabel("Density (non-negative weights)")
+        ax[1].set_title(f"P(HH) distribution per class, κ_λ = {k:g}")
+        ax[1].legend(ncol=max(len(model_names), 2), fontsize=LEGEND_MULTICOL_FS)
         ax[1].grid(alpha=0.3)
 
         fig.tight_layout()
@@ -157,7 +204,7 @@ def plot_roc_and_pr_grid(
     show: bool = True,
 ) -> plt.Figure:
     """Painel 2 x |K|: Eficiência de Fundo (log) vs Eficiência de Sinal e Pureza Balanceada vs Eficiência."""
-    fig, axes = plt.subplots(2, len(kappas), figsize=(4.5 * len(kappas), 8.5), sharex="row", squeeze=False)
+    fig, axes = plt.subplots(2, len(kappas), figsize=_fs((4.5 * len(kappas), 8.5)), sharex="row", squeeze=False)
     for j, k in enumerate(kappas):
         fk = float(k)
         ax_roc, ax_pr = axes[0, j], axes[1, j]
@@ -177,21 +224,21 @@ def plot_roc_and_pr_grid(
         ax_roc.set_yscale("log")
         ax_roc.set_ylim(1e-4, 1.0)
         ax_roc.set_xlim(0.1, 1.0)
-        ax_roc.set_title(rf"$\kappa_\lambda = {k:g}$", fontsize=12, fontweight="bold")
+        ax_roc.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
         ax_roc.grid(True, which="both", alpha=0.3)
-        ax_roc.legend(loc="lower right", fontsize=8.5)
+        ax_roc.legend(loc="lower right")
         if j == 0:
-            ax_roc.set_ylabel(r"Eficiência de Fundo $\epsilon_B$ (log)")
+            ax_roc.set_ylabel(r"BKG Efficiency $\epsilon_B$")
 
         ax_pr.set_ylim(0.50, 1.01)
         ax_pr.set_xlim(0.1, 1.0)
         ax_pr.grid(True, alpha=0.3)
-        ax_pr.legend(loc="lower left", fontsize=8.5)
+        ax_pr.legend(loc="lower left")
         if j == 0:
-            ax_pr.set_ylabel("Pureza Balanceada (Precision)")
-        ax_pr.set_xlabel(r"Eficiência de Sinal $\epsilon_S$ (Recall)")
+            ax_pr.set_ylabel("Balanced Purity (Precision)")
+        ax_pr.set_xlabel(r"Signal Efficiency $\epsilon_S$ (Recall)")
 
-    fig.suptitle(f"Curvas ROC e Pureza vs Eficiência — {split_label}", fontsize=13, fontweight="bold", y=1.01)
+    fig.suptitle(f"ROC Curves and Purity vs Efficiency — {split_label}", fontweight="bold", y=1.01)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -205,13 +252,13 @@ def plot_metrics_bars_cmp(
 ) -> plt.Figure:
     """Compara lado a lado AUC_w, Significance Ratio σ_ratio, Pureza e Eficiência por κ_λ."""
     metrics_to_plot = [
-        ("auc_w", "Área da ROC Ponderada (AUC$_w$)"),
+        ("auc_w", "Weighted ROC Area (AUC$_w$)"),
         ("sigma_ratio", r"Significance Ratio ($\sigma_{\mathrm{ratio}}$, Anzalone Eq. 4)"),
-        ("pur_w_bal", "Pureza / Precision Balanceada (corte 0.5)"),
-        ("eff_s_w", "Eficiência / Recall de Sinal (corte 0.5)"),
+        ("pur_w_bal", "Purity / Balanced Precision (cut 0.5)"),
+        ("eff_s_w", "Signal Efficiency / Recall (cut 0.5)"),
     ]
     model_names = list(tables.keys())
-    fig, axes = plt.subplots(2, 2, figsize=(13.2, 8.6))
+    fig, axes = plt.subplots(2, 2, figsize=_fs((13.2, 8.6)))
     x_pos = np.arange(len(kappas))
     width = 0.72 / max(len(model_names), 1)
 
@@ -231,18 +278,18 @@ def plot_metrics_bars_cmp(
                     f"{b.get_height():.4f}",
                     ha="center",
                     va="bottom",
-                    fontsize=7.8,
+                    fontsize=12,
                     color=color,
                     fontweight="bold",
                 )
         ax.set_ylim(max(0.0, ymin - 0.03), min(1.03, ymax + 0.028))
         ax.set_xticks(x_pos)
         ax.set_xticklabels([rf"$\kappa_\lambda={k:g}$" for k in kappas])
-        ax.set_title(title, fontsize=11, fontweight="bold")
+        ax.set_title(title, fontweight="bold")
         ax.grid(True, axis="y", alpha=0.3)
-        ax.legend(fontsize=9)
+        ax.legend()
 
-    fig.suptitle(f"Resumo Comparativo por Hipótese de $\\kappa_\\lambda$ ({split_label})", fontsize=13, fontweight="bold", y=1.01)
+    fig.suptitle(f"Comparison Summary per Hypothesis of $\\kappa_\\lambda$ ({split_label})", fontweight="bold", y=1.01)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -259,7 +306,7 @@ def plot_threshold_tradeoff_panels(
         m_name: {float(k): compute_curves_for_kappa(d["y"], d["s"], d["w"]) for k, d in sc.items()}
         for m_name, sc in scores.items()
     }
-    fig, axes = plt.subplots(3, len(kappas), figsize=(4.5 * len(kappas), 10.8), sharex=True, squeeze=False)
+    fig, axes = plt.subplots(3, len(kappas), figsize=_fs((4.5 * len(kappas), 10.8)), sharex=True, squeeze=False)
     for j, k in enumerate(kappas):
         fk = float(k)
         ax_p, ax_r, ax_f1 = axes[0, j], axes[1, j], axes[2, j]
@@ -279,30 +326,30 @@ def plot_threshold_tradeoff_panels(
             )
             ax_f1.plot(c["best_thr"], c["best_f1"], marker="o", color=col, markersize=5)
 
-        ax_p.set_title(rf"Precision ($\kappa_\lambda = {k:g}$)", fontsize=11, fontweight="bold")
+        ax_p.set_title(rf"Precision ($\kappa_\lambda = {k:g}$)", fontweight="bold")
         ax_p.set_ylim(0.50, 1.01)
         ax_p.grid(True, alpha=0.3)
-        ax_p.legend(loc="lower right", fontsize=8)
+        ax_p.legend(loc="lower right")
         if j == 0:
-            ax_p.set_ylabel("Precision Balanceada")
+            ax_p.set_ylabel("Balanced Precision")
 
-        ax_r.set_title(rf"Recall $\epsilon_S$ ($\kappa_\lambda = {k:g}$)", fontsize=11, fontweight="bold")
+        ax_r.set_title(rf"Recall $\epsilon_S$ ($\kappa_\lambda = {k:g}$)", fontweight="bold")
         ax_r.set_ylim(0.0, 1.02)
         ax_r.grid(True, alpha=0.3)
-        ax_r.legend(loc="lower left", fontsize=8)
+        ax_r.legend(loc="lower left")
         if j == 0:
             ax_r.set_ylabel(r"Recall ($\epsilon_S$)")
 
-        ax_f1.set_title(rf"F1-score ($\kappa_\lambda = {k:g}$)", fontsize=11, fontweight="bold")
+        ax_f1.set_title(rf"F1-score ($\kappa_\lambda = {k:g}$)", fontweight="bold")
         ax_f1.set_ylim(0.40, 0.98)
         ax_f1.set_xlim(0.0, 1.0)
-        ax_f1.set_xlabel(r"Threshold em $P(\mathrm{HH})$")
+        ax_f1.set_xlabel(r"Threshold on $P(\mathrm{HH})$")
         ax_f1.grid(True, alpha=0.3)
-        ax_f1.legend(loc="lower center", fontsize=7.8)
+        ax_f1.legend(loc="lower center")
         if j == 0:
-            ax_f1.set_ylabel("F1-score Balanceado")
+            ax_f1.set_ylabel("Balanced F1-score")
 
-    fig.suptitle(f"Precision, Recall e F1-score vs Threshold — {split_label}", fontsize=13, fontweight="bold", y=1.01)
+    fig.suptitle(f"Precision, Recall and F1-score vs Threshold — {split_label}", fontweight="bold", y=1.01)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -318,7 +365,7 @@ def plot_threshold_tradeoff_combined(
         m_name: {float(k): compute_curves_for_kappa(d["y"], d["s"], d["w"]) for k, d in sc.items()}
         for m_name, sc in scores.items()
     }
-    fig, axes = plt.subplots(1, len(kappas), figsize=(4.5 * len(kappas), 4.3), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(kappas), figsize=_fs((4.5 * len(kappas), 4.3)), sharey=True, squeeze=False)
     for j, k in enumerate(kappas):
         fk = float(k)
         ax = axes[0, j]
@@ -332,12 +379,12 @@ def plot_threshold_tradeoff_combined(
             ax.plot(c["best_thr"], c["best_f1"], marker="o", color="#d62728", markersize=4.5)
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.0, 1.03)
-        ax.set_title(rf"Trade-off ($\kappa_\lambda = {k:g}$)", fontsize=11, fontweight="bold")
-        ax.set_xlabel(r"Threshold em $P(\mathrm{HH})$")
+        ax.set_title(rf"Trade-off ($\kappa_\lambda = {k:g}$)", fontweight="bold")
+        ax.set_xlabel(r"Threshold on $P(\mathrm{HH})$")
         ax.grid(True, alpha=0.3)
         if j == 0:
-            ax.set_ylabel("Métrica Balanceada")
-            ax.legend(loc="lower left", fontsize=7.6, ncol=2)
+            ax.set_ylabel("Balanced Metric")
+            ax.legend(loc="lower left", fontsize=LEGEND_MULTICOL_FS, ncol=2)
 
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -350,7 +397,7 @@ def plot_significance_ratio(
     show: bool = True,
 ) -> plt.Figure:
     """Plota a curva σ_ratio(t) (Anzalone et al., Eq. 4, Fig. 15) e o corte ótimo t* para cada κ_λ."""
-    fig, axes = plt.subplots(1, len(kappas), figsize=(4.4 * len(kappas), 4.2), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(1, len(kappas), figsize=_fs((4.4 * len(kappas), 4.2)), sharey=True, squeeze=False)
     for j, k in enumerate(kappas):
         fk = float(k)
         ax = axes[0, j]
@@ -371,10 +418,10 @@ def plot_significance_ratio(
         ax.axhline(1.0 / np.sqrt(2.0), color="gray", ls="--", lw=0.9, alpha=0.6)
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.68, 1.0)
-        ax.set_title(rf"$\sigma_{{\mathrm{{ratio}}}}(t)$ em $\kappa_\lambda = {k:g}$", fontsize=11, fontweight="bold")
-        ax.set_xlabel(r"Threshold $t$ em $P(\mathrm{HH})$")
+        ax.set_title(rf"$\sigma_{{\mathrm{{ratio}}}}(t)$ at $\kappa_\lambda = {k:g}$", fontweight="bold")
+        ax.set_xlabel(r"Threshold $t$ on $P(\mathrm{HH})$")
         ax.grid(alpha=0.3)
-        ax.legend(loc="lower left", fontsize=8)
+        ax.legend(loc="lower left")
         if j == 0:
             ax.set_ylabel(r"Significance Ratio $\sigma_{\mathrm{ratio}}$")
 
@@ -390,14 +437,14 @@ def plot_kappa_dependence(
     show: bool = True,
 ) -> plt.Figure:
     """Plota `<P(HH)>` médio em função do `kappa_lambda` de entrada para cada classe verdadeira."""
-    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    fig, ax = plt.subplots(figsize=_fs((6.4, 4.2)))
     for name in class_labels.values():
         col_name = f"mean_P_HH_{name}"
         if col_name in dep_df.columns:
-            ax.plot(dep_df["kappa_in"], dep_df[col_name], "o-", lw=1.8, label=f"{name} verdadeiro")
-    ax.set_xlabel(r"$\kappa_\lambda$ de entrada")
+            ax.plot(dep_df["kappa_in"], dep_df[col_name], "o-", lw=1.8, label=f"{name} true")
+    ax.set_xlabel(r"$\kappa_\lambda$ input")
     ax.set_ylabel(r"$\langle P(\mathrm{HH}) \rangle$")
-    ax.set_title(f"Dependência em $\\kappa_\\lambda$ — {model_name}")
+    ax.set_title(f"Dependence on $\\kappa_\\lambda$ — {model_name}")
     ax.grid(alpha=0.3)
     ax.legend()
     fig.tight_layout()
@@ -411,7 +458,7 @@ def plot_kappa_response_heatmap(
 ) -> plt.Figure:
     """Plota lado a lado a matriz de resposta `κ_verdadeiro x κ_entrada` (AUC_w) para AffinePNN e DNN_AN."""
     n = len(matrices)
-    fig, axes = plt.subplots(1, n, figsize=(5.8 * n, 4.8), squeeze=False)
+    fig, axes = plt.subplots(1, n, figsize=_fs((5.8 * n, 4.8)), squeeze=False)
     for j, (name, mat) in enumerate(matrices.items()):
         ax = axes[0, j]
         vals = mat.to_numpy(np.float64)
@@ -420,14 +467,14 @@ def plot_kappa_response_heatmap(
         ax.set_xticklabels([f"{c:g}" for c in mat.columns])
         ax.set_yticks(np.arange(len(mat.index)))
         ax.set_yticklabels([f"{r:g}" for r in mat.index])
-        ax.set_xlabel(r"$\kappa_\lambda$ de entrada na rede")
-        ax.set_ylabel(r"$\kappa_\lambda$ verdadeiro da amostra HH")
-        ax.set_title(f"Matriz de Resposta AUC$_w$ — {name}", fontweight="bold")
+        ax.set_xlabel(r"$\kappa_\lambda$ input to the network")
+        ax.set_ylabel(r"$\kappa_\lambda$ true value of the HH sample")
+        ax.set_title(f"AUC$_w$ Response Matrix — {name}", fontweight="bold")
         for r_i in range(vals.shape[0]):
             best_c = int(np.argmax(vals[r_i]))
             for c_i in range(vals.shape[1]):
                 weight = "bold" if c_i == best_c else "normal"
-                ax.text(c_i, r_i, f"{vals[r_i, c_i]:.4f}", ha="center", va="center", fontsize=8.8, fontweight=weight)
+                ax.text(c_i, r_i, f"{vals[r_i, c_i]:.4f}", ha="center", va="center", fontsize=14, fontweight=weight)
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -441,31 +488,31 @@ def plot_continuous_kappa_scan(
     show: bool = True,
 ) -> plt.Figure:
     """Visualiza a varredura contínua fina em κ_λ: resposta `<P(HH)>` e `AUC_w(κ_in)` para cada amostra de sinal."""
-    fig, ax = plt.subplots(1, 2, figsize=(13, 4.5))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((13, 4.5)))
     x = scan_df["kappa_in"].to_numpy()
 
-    ax[0].plot(x, scan_df["mean_P_HH_DY"], "--", lw=1.6, label="Fundo DY")
-    ax[0].plot(x, scan_df["mean_P_HH_ttbar"], "--", lw=1.6, label="Fundo ttbar")
+    ax[0].plot(x, scan_df["mean_P_HH_DY"], "--", lw=1.6, label="DY background")
+    ax[0].plot(x, scan_df["mean_P_HH_ttbar"], "--", lw=1.6, label="ttbar background")
     for ks in ref_kappas:
         col_p = f"mean_P_HH_sig_kl{ks:g}"
         if col_p in scan_df.columns:
-            ax[0].plot(x, scan_df[col_p], lw=1.9, label=rf"Sinal HH ($\kappa_\lambda^{{\mathrm{{ger}}}}={ks:g}$)")
+            ax[0].plot(x, scan_df[col_p], lw=1.9, label=rf"HH signal ($\kappa_\lambda^{{\mathrm{{ger}}}}={ks:g}$)")
         col_auc = f"auc_w_sig_kl{ks:g}"
         if col_auc in scan_df.columns:
-            line = ax[1].plot(x, scan_df[col_auc], lw=2.0, label=rf"Amostra $\kappa_\lambda^{{\mathrm{{ger}}}}={ks:g}$")[0]
+            line = ax[1].plot(x, scan_df[col_auc], lw=2.0, label=rf"Sample $\kappa_\lambda^{{\mathrm{{ger}}}}={ks:g}$")[0]
             ax[1].axvline(float(ks), color=line.get_color(), ls=":", alpha=0.55)
 
-    ax[0].set_xlabel(r"$\kappa_\lambda$ fornecido na entrada")
+    ax[0].set_xlabel(r"$\kappa_\lambda$ provided as network input")
     ax[0].set_ylabel(r"$\langle P(\mathrm{HH}) \rangle$")
-    ax[0].set_title(f"{model_name} — Resposta Suave em $\\kappa_\\lambda$ Contínuo")
+    ax[0].set_title(f"{model_name} — Smooth Response in Continuous $\\kappa_\\lambda$")
     ax[0].grid(alpha=0.3)
-    ax[0].legend(fontsize=8.3)
+    ax[0].legend()
 
-    ax[1].set_xlabel(r"$\kappa_\lambda$ fornecido na entrada")
-    ax[1].set_ylabel(r"AUC$_w$ na amostra")
-    ax[1].set_title(f"{model_name} — Ótimo de AUC$_w$ vs $\\kappa_\\lambda$ de Entrada")
+    ax[1].set_xlabel(r"$\kappa_\lambda$ provided as network input")
+    ax[1].set_ylabel(r"AUC$_w$ on the sample")
+    ax[1].set_title(f"{model_name} — AUC$_w$ Optimum vs $\\kappa_\\lambda$ Input")
     ax[1].grid(alpha=0.3)
-    ax[1].legend(fontsize=8.5)
+    ax[1].legend()
 
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -477,26 +524,26 @@ def plot_affine_conditioning_params(
     show: bool = True,
 ) -> plt.Figure:
     """Mostra a intensidade da modulação afim aprendida (`|s(κ) - 1|` e `|b(κ)|`) ao longo dos blocos DenseNet."""
-    fig, ax = plt.subplots(1, 2, figsize=(12.2, 4.3))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((12.2, 4.3)))
     for layer_name, d in mod_dict.items():
         k = d["kappa"]
         s_dev = np.mean(np.abs(d["scale"] - 1.0), axis=1)
         b_mag = np.mean(np.abs(d["bias"]), axis=1)
-        short = layer_name.replace("affine_conditioning_", "Bloco ")
+        short = layer_name.replace("affine_conditioning_", "Block ")
         ax[0].plot(k, s_dev, "o-", lw=1.6, markersize=3.5, label=short)
         ax[1].plot(k, b_mag, "o-", lw=1.6, markersize=3.5, label=short)
 
     ax[0].set_xlabel(r"$\kappa_\lambda$")
-    ax[0].set_ylabel(r"Média neuronal de $|s(\kappa_\lambda) - 1|$")
-    ax[0].set_title("Modulação Multiplicativa (Scale) por Bloco")
+    ax[0].set_ylabel(r"Neuron-averaged $|s(\kappa_\lambda) - 1|$")
+    ax[0].set_title("Multiplicative Modulation (Scale) per Block")
     ax[0].grid(alpha=0.3)
-    ax[0].legend(fontsize=8, ncol=2)
+    ax[0].legend(fontsize=LEGEND_MULTICOL_FS, ncol=2)
 
     ax[1].set_xlabel(r"$\kappa_\lambda$")
-    ax[1].set_ylabel(r"Média neuronal de $|b(\kappa_\lambda)|$")
-    ax[1].set_title("Modulação Aditiva (Bias) por Bloco")
+    ax[1].set_ylabel(r"Neuron-averaged $|b(\kappa_\lambda)|$")
+    ax[1].set_title("Additive Modulation (Bias) per Block")
     ax[1].grid(alpha=0.3)
-    ax[1].legend(fontsize=8, ncol=2)
+    ax[1].legend(fontsize=LEGEND_MULTICOL_FS, ncol=2)
 
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -513,7 +560,7 @@ def plot_feature_distributions(
 ) -> plt.Figure:
     """Compara distribuições normalizadas em densidade (ponderadas por `max(w_phys,0)`) entre DY, ttbar e cada κ_λ."""
     nrows = int(np.ceil(len(features) / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(4.8 * ncols, 3.6 * nrows), squeeze=False)
+    fig, axes = plt.subplots(nrows, ncols, figsize=_fs((4.8 * ncols, 3.6 * nrows)), squeeze=False)
     y = df["label"].to_numpy()
     kl = df["kappa_lambda"].to_numpy(np.float64)
     w = np.clip(df["w_phys"].to_numpy(np.float64), 0.0, None)
@@ -540,10 +587,10 @@ def plot_feature_distributions(
             if mk.any() and w[mk].sum() > 0:
                 ax.hist(vals_all[mk], bins=bins, weights=w[mk], density=True, histtype="step", lw=1.7, label=rf"HH ($\kappa_\lambda={k:g}$)")
 
-        ax.set_title(col.replace("reg_dnn_moe_", ""), fontsize=10, fontweight="bold")
+        ax.set_title(col.replace("reg_dnn_moe_", ""), fontweight="bold")
         ax.grid(alpha=0.25)
         if idx == 0:
-            ax.legend(fontsize=7.5)
+            ax.legend()
 
     for idx in range(len(features), nrows * ncols):
         axes[idx // ncols, idx % ncols].axis("off")
@@ -564,7 +611,7 @@ def plot_mass_sculpting(
     show: bool = True,
 ) -> plt.Figure:
     """Verifica mass sculpting (AN-25-103 Seção 5.5): forma de m_tau_tau, m_bb ou m_HH do fundo em fatias de P(HH)."""
-    fig, ax = plt.subplots(figsize=(7.5, 4.6))
+    fig, ax = plt.subplots(figsize=_fs((7.5, 4.6)))
     is_bkg = df["label"].to_numpy() != 2
     vals = masses_df[mass_col].to_numpy(np.float64)
     w = np.clip(df["w_phys"].to_numpy(np.float64), 0.0, None)
@@ -586,10 +633,10 @@ def plot_mass_sculpting(
         )
 
     ax.set_xlabel(f"{mass_col} [GeV]")
-    ax.set_ylabel("Densidade normalizada (fundo DY + ttbar)")
-    ax.set_title(f"Checagem de Mass Sculpting ({mass_col}) — {model_name}")
+    ax.set_ylabel("Normalized density (DY + ttbar background)")
+    ax.set_title(f"Mass Sculpting Check ({mass_col}) — {model_name}")
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8.2)
+    ax.legend()
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -623,7 +670,7 @@ def _draw_iso_f1_contours(ax: plt.Axes, f1_levels: Sequence[float] = (0.5, 0.6, 
             idx_lbl = int(np.argmin(np.abs(r_v[keep] - 0.92)))
             rx, py = r_v[keep][idx_lbl], p_v[keep][idx_lbl]
             if 0.42 <= py <= 0.98:
-                ax.annotate(f"F1={f1:.1f}", xy=(rx, py), fontsize=7, color="dimgray", alpha=0.8)
+                ax.annotate(f"F1={f1:.1f}", xy=(rx, py), fontsize=11, color="dimgray", alpha=0.8)
 
 
 def plot_roc_per_kappa_individual(
@@ -645,7 +692,7 @@ def plot_roc_per_kappa_individual(
 
     for k in kappas:
         fk = float(k)
-        fig, ax = plt.subplots(1, 2, figsize=(12.8, 4.6))
+        fig, ax = plt.subplots(1, 2, figsize=_fs((12.8, 4.6)))
         ax_ins = ax[0].inset_axes([0.43, 0.14, 0.52, 0.48])
 
         for i, m_name in enumerate(model_names):
@@ -662,25 +709,25 @@ def plot_roc_per_kappa_individual(
             ax[1].plot(tpr, np.clip(fpr, 1e-4, 1.0), color=col, ls=ls, lw=2.0, label=lbl_m)
 
         ax[0].plot([0, 1], [0, 1], "--", color="gray", lw=1.0, alpha=0.7)
-        ax[0].set_xlabel(r"Taxa de Falso Positivo / Eficiência de Fundo $\epsilon_B$")
-        ax[0].set_ylabel(r"Eficiência de Sinal $\epsilon_S$ (TPR)")
-        ax[0].set_title(rf"{prefix} — Curva ROC ($\kappa_\lambda = {k:g}$)", fontweight="bold")
-        ax[0].legend(loc="lower right", fontsize=9)
+        ax[0].set_xlabel(r"False Positive Rate / Background Efficiency $\epsilon_B$")
+        ax[0].set_ylabel(r"Signal Efficiency $\epsilon_S$ (TPR)")
+        ax[0].set_title(rf"{prefix} — ROC Curve ($\kappa_\lambda = {k:g}$)", fontweight="bold")
+        ax[0].legend(loc="lower right")
         ax[0].grid(alpha=0.3)
 
         ax_ins.set_xlim(0.0, 0.15)
         ax_ins.set_ylim(0.65, 1.0)
-        ax_ins.set_title("Zoom (baixa taxa de fundo)", fontsize=8)
-        ax_ins.tick_params(labelsize=7.5)
+        ax_ins.set_title("Zoom (low background rate)", fontsize=13)
+        ax_ins.tick_params(labelsize=12)
         ax_ins.grid(alpha=0.3)
 
         ax[1].set_yscale("log")
         ax[1].set_xlim(0.1, 1.0)
         ax[1].set_ylim(1e-4, 1.0)
-        ax[1].set_xlabel(r"Eficiência de Sinal $\epsilon_S$")
-        ax[1].set_ylabel(r"Eficiência de Fundo $\epsilon_B$ (escala log)")
-        ax[1].set_title(rf"{prefix} — Rejeição de Fundo em Log ($\kappa_\lambda = {k:g}$)", fontweight="bold")
-        ax[1].legend(loc="lower right", fontsize=9)
+        ax[1].set_xlabel(r"Signal Efficiency $\epsilon_S$")
+        ax[1].set_ylabel(r"Background Efficiency $\epsilon_B$")
+        ax[1].set_title(rf"{prefix} — Background Rejection, ($\kappa_\lambda = {k:g}$)", fontweight="bold")
+        ax[1].legend(loc="lower right")
         ax[1].grid(True, which="both", alpha=0.3)
 
         fig.tight_layout()
@@ -690,7 +737,7 @@ def plot_roc_per_kappa_individual(
     # Se for avaliação de um único modelo (ex: AffinePNN pura), plota também todas as hipóteses κ_λ sobrepostas
     if len(model_names) == 1:
         m_name = model_names[0]
-        fig_all, ax_all = plt.subplots(1, 2, figsize=(12.8, 4.6))
+        fig_all, ax_all = plt.subplots(1, 2, figsize=_fs((12.8, 4.6)))
         for j, k in enumerate(kappas):
             fk = float(k)
             d = scores[m_name][fk]
@@ -702,19 +749,19 @@ def plot_roc_per_kappa_individual(
             ax_all[1].plot(tpr, np.clip(fpr, 1e-4, 1.0), color=col, lw=2.0, label=lbl)
 
         ax_all[0].plot([0, 1], [0, 1], "--", color="gray", lw=1.0)
-        ax_all[0].set_xlabel(r"Eficiência de Fundo $\epsilon_B$")
-        ax_all[0].set_ylabel(r"Eficiência de Sinal $\epsilon_S$")
-        ax_all[0].set_title(f"{m_name} Pura — Curvas ROC sobrepostas por $\\kappa_\\lambda$", fontweight="bold")
-        ax_all[0].legend(loc="lower right", fontsize=9)
+        ax_all[0].set_xlabel(r"Background Efficiency $\epsilon_B$")
+        ax_all[0].set_ylabel(r"Signal Efficiency $\epsilon_S$")
+        ax_all[0].set_title(f"{m_name} (pure) — ROC curves overlaid per $\\kappa_\\lambda$", fontweight="bold")
+        ax_all[0].legend(loc="lower right")
         ax_all[0].grid(alpha=0.3)
 
         ax_all[1].set_yscale("log")
         ax_all[1].set_xlim(0.1, 1.0)
         ax_all[1].set_ylim(1e-4, 1.0)
-        ax_all[1].set_xlabel(r"Eficiência de Sinal $\epsilon_S$")
-        ax_all[1].set_ylabel(r"Eficiência de Fundo $\epsilon_B$ (escala log)")
-        ax_all[1].set_title(f"{m_name} Pura — Rejeição de Fundo por $\\kappa_\\lambda$", fontweight="bold")
-        ax_all[1].legend(loc="lower right", fontsize=9)
+        ax_all[1].set_xlabel(r"Signal Efficiency $\epsilon_S$")
+        ax_all[1].set_ylabel(r"Background Efficiency $\epsilon_B$")
+        ax_all[1].set_title(f"{m_name} (pure) — Background Rejection per $\\kappa_\\lambda$", fontweight="bold")
+        ax_all[1].legend(loc="lower right")
         ax_all[1].grid(True, which="both", alpha=0.3)
 
         fig_all.tight_layout()
@@ -745,7 +792,7 @@ def plot_scores_vs_events_log_per_kappa(
 
     for k in kappas:
         fk = float(k)
-        fig, ax = plt.subplots(1, 2, figsize=(13.2, 4.6))
+        fig, ax = plt.subplots(1, 2, figsize=_fs((13.2, 4.6)))
 
         for c, cls_name in class_labels.items():
             for i, m_name in enumerate(model_names):
@@ -788,18 +835,18 @@ def plot_scores_vs_events_log_per_kappa(
         title_tag = model_names[0] if is_single else " vs ".join(model_names)
         ax[0].set_yscale("log")
         ax[0].set_xlim(0.0, 1.0)
-        ax[0].set_xlabel(r"Score da Rede $P(\mathrm{HH})$")
-        ax[0].set_ylabel("Eventos MC por bin (escala log)")
-        ax[0].set_title(rf"{title_tag} — Score vs Eventos MC ($\kappa_\lambda = {k:g}$)", fontweight="bold")
-        ax[0].legend(fontsize=8.2, ncol=1 if is_single else 2)
+        ax[0].set_xlabel(r"Network Score $P(\mathrm{HH})$")
+        ax[0].set_ylabel("MC events per bin (log scale)")
+        ax[0].set_title(rf"{title_tag} — Score vs MC Events ($\kappa_\lambda = {k:g}$)", fontweight="bold")
+        ax[0].legend(fontsize=LEGEND_MULTICOL_FS, ncol=1 if is_single else 2)
         ax[0].grid(True, which="both", alpha=0.3)
 
         ax[1].set_yscale("log")
         ax[1].set_xlim(0.0, 1.0)
-        ax[1].set_xlabel(r"Score da Rede $P(\mathrm{HH})$")
-        ax[1].set_ylabel(r"Eventos Ponderados $\sum w_{\mathrm{clf}}$ ($w \geq 0$, escala log)")
-        ax[1].set_title(rf"{title_tag} — Distribuição de Classificação ($w \geq 0$, $\kappa_\lambda = {k:g}$)", fontweight="bold")
-        ax[1].legend(fontsize=8.2, ncol=1 if is_single else 2)
+        ax[1].set_xlabel(r"Network Score $P(\mathrm{HH})$")
+        ax[1].set_ylabel(r"Weighted Events $\sum w_{\mathrm{clf}}$ ($w \geq 0$, log scale)")
+        ax[1].set_title(rf"{title_tag} — Classification Distribution ($w \geq 0$, $\kappa_\lambda = {k:g}$)", fontweight="bold")
+        ax[1].legend(fontsize=LEGEND_MULTICOL_FS, ncol=1 if is_single else 2)
         ax[1].grid(True, which="both", alpha=0.3)
 
         fig.tight_layout()
@@ -809,7 +856,7 @@ def plot_scores_vs_events_log_per_kappa(
     # Painel resumo 2x2 (ou 1xN) com todos os κ_λ em eventos MC (escala log)
     ncols = 2 if len(kappas) > 2 else max(len(kappas), 1)
     nrows = int(np.ceil(len(kappas) / ncols))
-    fig_grid, axes = plt.subplots(nrows, ncols, figsize=(6.3 * ncols, 4.4 * nrows), squeeze=False)
+    fig_grid, axes = plt.subplots(nrows, ncols, figsize=_fs((6.3 * ncols, 4.4 * nrows)), squeeze=False)
     for idx, k in enumerate(kappas):
         fk = float(k)
         ax_g = axes[idx // ncols, idx % ncols]
@@ -831,17 +878,17 @@ def plot_scores_vs_events_log_per_kappa(
                 )
         ax_g.set_yscale("log")
         ax_g.set_xlim(0.0, 1.0)
-        ax_g.set_xlabel(r"Score da Rede $P(\mathrm{HH})$")
-        ax_g.set_ylabel("Eventos MC (log)")
+        ax_g.set_xlabel(r"Network Score $P(\mathrm{HH})$")
+        ax_g.set_ylabel("MC events (log)")
         ax_g.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
         ax_g.grid(True, which="both", alpha=0.3)
-        ax_g.legend(fontsize=8, ncol=1 if is_single else 2)
+        ax_g.legend(fontsize=LEGEND_MULTICOL_FS, ncol=1 if is_single else 2)
 
     for idx in range(len(kappas), nrows * ncols):
         axes[idx // ncols, idx % ncols].axis("off")
 
-    title_tag = f"{model_names[0]} Pura" if is_single else " vs ".join(model_names)
-    fig_grid.suptitle(f"{title_tag} — Distribuição de Scores $P(\\mathrm{{HH}})$ vs Eventos (Log)", fontsize=13, fontweight="bold", y=1.01)
+    title_tag = f"{model_names[0]} (pure)" if is_single else " vs ".join(model_names)
+    fig_grid.suptitle(f"{title_tag} — Score Distribution $P(\\mathrm{{HH}})$ vs Events (Log)", fontweight="bold", y=1.01)
     fig_grid.tight_layout()
     spath_grid = Path(save_dir) / "scores_vs_events_log_all_kappas_grid.png" if save_dir else None
     figs.append(_finalize_fig(fig_grid, save_path=spath_grid, show=show))
@@ -872,7 +919,7 @@ def plot_pr_curves_and_f1_summary(
 
     if is_single:
         m_name = model_names[0]
-        fig_pr, ax_pr = plt.subplots(1, 2, figsize=(13.0, 4.8))
+        fig_pr, ax_pr = plt.subplots(1, 2, figsize=_fs((13.0, 4.8)))
         _draw_iso_f1_contours(ax_pr[0])
 
         prec_vals, rec_vals, f1_half_vals, f1_best_vals = [], [], [], []
@@ -901,10 +948,10 @@ def plot_pr_curves_and_f1_summary(
 
         ax_pr[0].set_xlim(0.05, 1.0)
         ax_pr[0].set_ylim(0.45, 1.02)
-        ax_pr[0].set_xlabel(r"Recall / Eficiência de Sinal $\epsilon_S$")
-        ax_pr[0].set_ylabel("Precision / Pureza Balanceada")
-        ax_pr[0].set_title(f"{m_name} Pura — Curvas Precision-Recall e Iso-F1", fontweight="bold")
-        ax_pr[0].legend(loc="lower left", fontsize=8.5)
+        ax_pr[0].set_xlabel(r"Recall / Signal Efficiency $\epsilon_S$")
+        ax_pr[0].set_ylabel("Precision / Balanced Purity")
+        ax_pr[0].set_title(f"{m_name} (pure) — Precision-Recall Curves and Iso-F1", fontweight="bold")
+        ax_pr[0].legend(loc="lower left")
         ax_pr[0].grid(alpha=0.3)
 
         x = np.arange(len(kappas))
@@ -914,7 +961,7 @@ def plot_pr_curves_and_f1_summary(
                 (prec_vals, f"Precision (s≥{thr_eval:g})", "#1f77b4"),
                 (rec_vals, f"Recall (s≥{thr_eval:g})", "#2ca02c"),
                 (f1_half_vals, f"F1-score (s≥{thr_eval:g})", "#d62728"),
-                (f1_best_vals, "Melhor F1-score (s*)", "#9467bd"),
+                (f1_best_vals, "Best F1-score (s*)", "#9467bd"),
             ]
         ):
             offs = (idx_m - 1.5) * w_bar
@@ -926,16 +973,16 @@ def plot_pr_curves_and_f1_summary(
                     f"{b.get_height():.3f}",
                     ha="center",
                     va="bottom",
-                    fontsize=7.2,
+                    fontsize=12,
                     rotation=90,
                 )
 
         ax_pr[1].set_xticks(x)
         ax_pr[1].set_xticklabels([rf"$\kappa_\lambda={k:g}$" for k in kappas])
         ax_pr[1].set_ylim(0.0, 1.12)
-        ax_pr[1].set_ylabel("Valor da Métrica Balanceada")
-        ax_pr[1].set_title(f"{m_name} Pura — Resumo Precision, Recall e F1-score", fontweight="bold")
-        ax_pr[1].legend(fontsize=8.2, ncol=2, loc="lower right")
+        ax_pr[1].set_ylabel("Balanced Metric Value")
+        ax_pr[1].set_title(f"{m_name} (pure) — Summary of Precision, Recall and F1-score", fontweight="bold")
+        ax_pr[1].legend(fontsize=LEGEND_MULTICOL_FS, ncol=2, loc="lower right")
         ax_pr[1].grid(axis="y", alpha=0.3)
 
         fig_pr.tight_layout()
@@ -945,7 +992,7 @@ def plot_pr_curves_and_f1_summary(
         # Painel 2x2 de curvas Precision vs Recall comparando os modelos em cada κ_λ
         ncols = 2 if len(kappas) > 2 else max(len(kappas), 1)
         nrows = int(np.ceil(len(kappas) / ncols))
-        fig_pr, axes = plt.subplots(nrows, ncols, figsize=(6.2 * ncols, 4.6 * nrows), squeeze=False)
+        fig_pr, axes = plt.subplots(nrows, ncols, figsize=_fs((6.2 * ncols, 4.6 * nrows)), squeeze=False)
         for idx, k in enumerate(kappas):
             fk = float(k)
             ax = axes[idx // ncols, idx % ncols]
@@ -966,29 +1013,29 @@ def plot_pr_curves_and_f1_summary(
                 ax.plot(c["recall"][best_i], c["precision"][best_i], marker="*", markersize=10, color=col)
             ax.set_xlim(0.05, 1.0)
             ax.set_ylim(0.45, 1.02)
-            ax.set_xlabel(r"Recall / Eficiência de Sinal $\epsilon_S$")
-            ax.set_ylabel("Precision Balanceada")
+            ax.set_xlabel(r"Recall / Signal Efficiency $\epsilon_S$")
+            ax.set_ylabel("Balanced Precision")
             ax.set_title(rf"Precision vs Recall — $\kappa_\lambda = {k:g}$", fontweight="bold")
-            ax.legend(loc="lower left", fontsize=8.3)
+            ax.legend(loc="lower left")
             ax.grid(alpha=0.3)
 
         for idx in range(len(kappas), nrows * ncols):
             axes[idx // ncols, idx % ncols].axis("off")
 
-        fig_pr.suptitle(f"{' vs '.join(model_names)} — Curvas Precision-Recall e Iso-F1", fontsize=13, fontweight="bold", y=1.01)
+        fig_pr.suptitle(f"{' vs '.join(model_names)} — Curvas Precision-Recall e Iso-F1", fontweight="bold", y=1.01)
         fig_pr.tight_layout()
         spath_pr = Path(save_dir) / "pr_curves_iso_f1_cmp.png" if save_dir else None
         figs.append(_finalize_fig(fig_pr, save_path=spath_pr, show=show))
 
         # Barras comparativas dedicadas de Precision, Recall, F1 (s>=0.5) e Melhor F1 (s*)
-        fig_bars, axes_b = plt.subplots(2, 2, figsize=(13.2, 8.6))
+        fig_bars, axes_b = plt.subplots(2, 2, figsize=_fs((13.2, 8.6)))
         x = np.arange(len(kappas))
         w_bar = 0.72 / len(model_names)
         metric_specs = [
-            ("pur_w_bal", f"Precision Balanceada (Score ≥ {thr_eval:g})"),
-            ("eff_s_w", f"Recall / Eficiência de Sinal (Score ≥ {thr_eval:g})"),
-            ("f1_w_bal", f"F1-score Balanceado (Score ≥ {thr_eval:g})"),
-            ("best_f1", "F1-score Máximo ($F_1^*$ no corte ótimo)"),
+            ("pur_w_bal", f"Balanced Precision (Score ≥ {thr_eval:g})"),
+            ("eff_s_w", f"Recall / Signal Efficiency (Score ≥ {thr_eval:g})"),
+            ("f1_w_bal", f"Balanced F1-score (Score ≥ {thr_eval:g})"),
+            ("best_f1", "Maximum F1-score ($F_1^*$ at optimal cut)"),
         ]
         for ax_b, (mkey, mtitle) in zip(axes_b.ravel(), metric_specs):
             ymin = 1.0
@@ -1012,7 +1059,7 @@ def plot_pr_curves_and_f1_summary(
                         f"{b.get_height():.4f}",
                         ha="center",
                         va="bottom",
-                        fontsize=7.8,
+                        fontsize=12,
                         color=col,
                         fontweight="bold",
                     )
@@ -1020,10 +1067,10 @@ def plot_pr_curves_and_f1_summary(
             ax_b.set_xticklabels([rf"$\kappa_\lambda={k:g}$" for k in kappas])
             ax_b.set_ylim(max(0.0, ymin - 0.06), 1.06)
             ax_b.set_title(mtitle, fontweight="bold")
-            ax_b.legend(fontsize=9)
+            ax_b.legend()
             ax_b.grid(axis="y", alpha=0.3)
 
-        fig_bars.suptitle(f"{' vs '.join(model_names)} — Comparação de Precision, Recall e F1-score", fontsize=13, fontweight="bold", y=1.01)
+        fig_bars.suptitle(f"{' vs '.join(model_names)} — Comparison of Precision, Recall and F1-score", fontweight="bold", y=1.01)
         fig_bars.tight_layout()
         spath_b = Path(save_dir) / "prf1_bars_cmp.png" if save_dir else None
         figs.append(_finalize_fig(fig_bars, save_path=spath_b, show=show))
@@ -1047,7 +1094,7 @@ def plot_prf1_vs_score_separate(
     model_names = list(scores.keys())
     is_single = len(model_names) == 1
     tag = model_names[0] if is_single else "cmp"
-    title_prefix = f"{model_names[0]} Pura" if is_single else " vs ".join(model_names)
+    title_prefix = f"{model_names[0]} (pure)" if is_single else " vs ".join(model_names)
 
     curves = {
         m_name: {float(k): compute_curves_for_kappa(d["y"], d["s"], d["w"]) for k, d in sc.items()}
@@ -1055,9 +1102,9 @@ def plot_prf1_vs_score_separate(
     }
 
     specs = [
-        ("precision", "Precision Balanceada", (0.45, 1.02), "lower right"),
-        ("recall", r"Recall / Eficiência de Sinal ($\epsilon_S$)", (0.0, 1.03), "lower left"),
-        ("f1", "F1-score Balanceado", (0.20, 1.00), "lower center"),
+        ("precision", "Balanced Precision", (0.45, 1.02), "lower right"),
+        ("recall", r"Recall / Signal Efficiency ($\epsilon_S$)", (0.0, 1.03), "lower left"),
+        ("f1", "Balanced F1-score", (0.20, 1.00), "lower center"),
     ]
 
     ncols = 2 if len(kappas) > 2 else max(len(kappas), 1)
@@ -1065,7 +1112,7 @@ def plot_prf1_vs_score_separate(
     out_figs: dict[str, plt.Figure] = {}
 
     for metric_key, ylabel, ylims, leg_loc in specs:
-        fig, axes = plt.subplots(nrows, ncols, figsize=(6.0 * ncols, 4.3 * nrows), sharex=True, squeeze=False)
+        fig, axes = plt.subplots(nrows, ncols, figsize=_fs((6.0 * ncols, 4.3 * nrows)), sharex=True, squeeze=False)
         for idx, k in enumerate(kappas):
             fk = float(k)
             ax = axes[idx // ncols, idx % ncols]
@@ -1086,16 +1133,16 @@ def plot_prf1_vs_score_separate(
 
             ax.set_xlim(0.0, 1.0)
             ax.set_ylim(*ylims)
-            ax.set_xlabel(r"Score da Rede $P(\mathrm{HH})$")
+            ax.set_xlabel(r"Network Score $P(\mathrm{HH})$")
             ax.set_ylabel(ylabel)
             ax.set_title(rf"{ylabel.split('(')[0].strip()} vs Score ($\kappa_\lambda = {k:g}$)", fontweight="bold")
-            ax.legend(loc=leg_loc, fontsize=8.5)
+            ax.legend(loc=leg_loc)
             ax.grid(True, alpha=0.3)
 
         for idx in range(len(kappas), nrows * ncols):
             axes[idx // ncols, idx % ncols].axis("off")
 
-        fig.suptitle(f"{title_prefix} — {ylabel} vs Score $P(\\mathrm{{HH}})$ (Plot Separado)", fontsize=13, fontweight="bold", y=1.01)
+        fig.suptitle(f"{title_prefix} — {ylabel} vs Score $P(\\mathrm{{HH}})$ (Separate Plot)", fontweight="bold", y=1.01)
         fig.tight_layout()
         spath = Path(save_dir) / f"{metric_key}_vs_score_{tag}.png" if save_dir else None
         out_figs[metric_key] = _finalize_fig(fig, save_path=spath, show=show)
@@ -1116,7 +1163,7 @@ def plot_prf1_vs_score_all_in_one(
     """
     model_names = list(scores.keys())
     is_single = len(model_names) == 1
-    title_prefix = f"{model_names[0]} Pura" if is_single else " vs ".join(model_names)
+    title_prefix = f"{model_names[0]} (pure)" if is_single else " vs ".join(model_names)
 
     curves = {
         m_name: {float(k): compute_curves_for_kappa(d["y"], d["s"], d["w"]) for k, d in sc.items()}
@@ -1125,7 +1172,7 @@ def plot_prf1_vs_score_all_in_one(
 
     ncols = 2 if len(kappas) > 2 else max(len(kappas), 1)
     nrows = int(np.ceil(len(kappas) / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(6.4 * ncols, 4.7 * nrows), squeeze=False)
+    fig, axes = plt.subplots(nrows, ncols, figsize=_fs((6.4 * ncols, 4.7 * nrows)), squeeze=False)
 
     for idx, k in enumerate(kappas):
         fk = float(k)
@@ -1144,25 +1191,24 @@ def plot_prf1_vs_score_all_in_one(
                 color="#d62728",
                 ls=ls,
                 lw=lw + 0.2,
-                label=f"F1{short} (máx={c['best_f1']:.3f} @ {c['best_thr']:.2f})",
+                label=f"F1{short} (max={c['best_f1']:.3f} @ {c['best_thr']:.2f})",
             )
             ax.plot(c["best_thr"], c["best_f1"], marker="o", color="#d62728", markersize=6)
             ax.axvline(c["best_thr"], color="#d62728", ls=":", lw=1.0, alpha=0.6)
 
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.0, 1.04)
-        ax.set_xlabel(r"Score da Rede $P(\mathrm{HH})$")
+        ax.set_xlabel(r"Network Score $P(\mathrm{HH})$")
         ax.set_ylabel("Precision / Recall / F1-score")
-        ax.set_title(rf"Precision, Recall e F1 vs Score — $\kappa_\lambda = {k:g}$", fontweight="bold")
-        ax.legend(loc="lower left", fontsize=8.0, ncol=1 if is_single else 2)
+        ax.set_title(rf"Precision, Recall and F1 vs Score — $\kappa_\lambda = {k:g}$", fontweight="bold")
+        ax.legend(loc="lower left", fontsize=LEGEND_MULTICOL_FS, ncol=1 if is_single else 2)
         ax.grid(True, alpha=0.3)
 
     for idx in range(len(kappas), nrows * ncols):
         axes[idx // ncols, idx % ncols].axis("off")
 
     fig.suptitle(
-        f"{title_prefix} — Comparação Conjunta: Precision, Recall e F1-score vs Score $P(\\mathrm{{HH}})$",
-        fontsize=13,
+        f"{title_prefix} — Joint Comparison: Precision, Recall and F1-score vs Score $P(\\mathrm{{HH}})$",
         fontweight="bold",
         y=1.01,
     )
@@ -1193,7 +1239,7 @@ def generate_complete_plot_suite(
         pure_scores = {primary_model: scores[primary_model]}
 
         plot_roc_per_kappa_individual(
-            pure_scores, kappas=kappas, title_prefix=f"{primary_model} Pura", save_dir=pure_dir / "roc_per_kappa", show=show
+            pure_scores, kappas=kappas, title_prefix=f"{primary_model} (pure)", save_dir=pure_dir / "roc_per_kappa", show=show
         )
         plot_scores_vs_events_log_per_kappa(
             pure_scores, class_labels=class_labels, kappas=kappas, save_dir=pure_dir / "scores_vs_events_log", show=show
@@ -1280,7 +1326,7 @@ def plot_signal_eff_vs_bkg_rejection(
     fig, axes = plt.subplots(
         nrows,
         len(kappas),
-        figsize=(4.5 * len(kappas), 6.2 if has_ratio else 4.4),
+        figsize=_fs((4.5 * len(kappas), 6.2 if has_ratio else 4.4)),
         sharex=True,
         gridspec_kw={"height_ratios": height_ratios},
         squeeze=False,
@@ -1316,13 +1362,13 @@ def plot_signal_eff_vs_bkg_rejection(
         ax_top.axvline(0.80, color="gray", ls="--", lw=0.9, alpha=0.6)
         ax_top.set_yscale("log")
         ax_top.set_xlim(0.20, 0.96)
-        ax_top.set_title(rf"$\kappa_\lambda = {k:g}$", fontsize=12, fontweight="bold")
+        ax_top.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
         ax_top.grid(True, which="both", alpha=0.3)
-        ax_top.legend(loc="upper right", fontsize=8.0)
+        ax_top.legend(loc="upper right")
         if j == 0:
-            ax_top.set_ylabel(r"Rejeição de Fundo $1 / \epsilon_B$ (log)")
+            ax_top.set_ylabel(r"BKG Rejection $1 / \epsilon_B$")
         if not has_ratio:
-            ax_top.set_xlabel(r"Eficiência de Sinal $\epsilon_S$")
+            ax_top.set_xlabel(r"Signal Efficiency $\epsilon_S$")
 
         if has_ratio:
             ax_bot = axes[1, j]
@@ -1330,17 +1376,16 @@ def plot_signal_eff_vs_bkg_rejection(
             ax_bot.plot(eff_grid, ratio, color=MODEL_COLORS.get(ref_model, "#1f77b4"), lw=1.9)
             ax_bot.axhline(1.0, color="black", ls="--", lw=1.0, alpha=0.75)
             ax_bot.axvline(0.80, color="gray", ls="--", lw=0.9, alpha=0.6)
-            ax_bot.set_xlabel(r"Eficiência de Sinal $\epsilon_S$")
+            ax_bot.set_xlabel(r"Signal Efficiency $\epsilon_S$")
             ax_bot.grid(True, alpha=0.3)
             ylo = min(0.85, float(np.min(ratio)) * 0.95)
             yhi = max(1.25, float(np.max(ratio)) * 1.08)
             ax_bot.set_ylim(ylo, min(yhi, 4.0))
             if j == 0:
-                ax_bot.set_ylabel(f"Razão {ref_model}/{base_model}")
+                ax_bot.set_ylabel(f"{ref_model}/{base_model}")
 
     fig.suptitle(
-        r"Eficiência de Sinal $\epsilon_S$ vs Rejeição de Fundo $1/\epsilon_B$ (pesos não-negativos)",
-        fontsize=13,
+        r"Signal Efficiency $\epsilon_S$ vs Background Rejection $1/\epsilon_B$ (non-negative weights)",
         fontweight="bold",
         y=1.01,
     )
@@ -1369,7 +1414,7 @@ def plot_overtraining_distributions(
     fig, axes = plt.subplots(
         2,
         n_cls,
-        figsize=(4.8 * n_cls, 5.6),
+        figsize=_fs((4.8 * n_cls, 5.6)),
         sharex=True,
         gridspec_kw={"height_ratios": [3.2, 1.1]},
         squeeze=False,
@@ -1418,18 +1463,17 @@ def plot_overtraining_distributions(
             ecolor="black",
             elinewidth=1.0,
             capsize=2,
-            label=f"treino (N={len(s_tr):,d})",
+            label=f"train (N={len(s_tr):,d})",
         )
         ax_top.set_yscale("log")
         ax_top.set_title(
             f"{cls_name} — KS = {ks_stat:.4f} ($p$ = {p_val:.2e})",
-            fontsize=10.5,
             fontweight="bold",
         )
-        ax_top.legend(loc="upper center", fontsize=8.2)
+        ax_top.legend(loc="upper center")
         ax_top.grid(True, which="both", alpha=0.3)
         if j == 0:
-            ax_top.set_ylabel("Densidade Normalizada (log)")
+            ax_top.set_ylabel("Normalized density (log)")
 
         both = (cnt_tr > 0) & (cnt_ev > 0)
         ratio = np.divide(dens_tr, dens_ev, out=np.ones_like(dens_tr), where=both)
@@ -1451,11 +1495,10 @@ def plot_overtraining_distributions(
         ax_rat.set_xlabel(f"Score $P(\\mathrm{{{cls_name}}})$")
         ax_rat.grid(True, alpha=0.3)
         if j == 0:
-            ax_rat.set_ylabel(f"Treino / {split_label}")
+            ax_rat.set_ylabel(f"Train / {split_label}")
 
     fig.suptitle(
-        f"Estudo de Overtraining (Treino vs {split_label}) — {model_name}",
-        fontsize=13,
+        f"Overtraining Study (Train vs {split_label}) — {model_name}",
         fontweight="bold",
         y=1.02,
     )
@@ -1494,21 +1537,21 @@ def plot_interpolation_study(
         else:
             colors.append("#d62728")
 
-    fig, ax = plt.subplots(figsize=(9.5, 0.65 * max(len(labels), 4) + 1.6))
+    fig, ax = plt.subplots(figsize=_fs((9.5, 0.65 * max(len(labels), 4) + 1.6)))
     y = np.arange(len(labels))
     bars = ax.barh(y, vals, color=colors, alpha=0.88, height=0.62)
     for b in bars:
         w_val = b.get_width()
-        ax.text(w_val + 0.002, b.get_y() + b.get_height() / 2.0, f"{w_val:.4f}", va="center", fontsize=9, fontweight="bold")
+        ax.text(w_val + 0.002, b.get_y() + b.get_height() / 2.0, f"{w_val:.4f}", va="center", fontsize=14, fontweight="bold")
 
     ax.set_yticks(y)
-    ax.set_yticklabels(labels, fontsize=9)
+    ax.set_yticklabels(labels)
     ax.invert_yaxis()
     xmin = max(0.45, float(np.min(vals)) - 0.04)
     xmax = min(1.02, float(np.max(vals)) + 0.035)
     ax.set_xlim(xmin, xmax)
-    ax.set_xlabel(rf"AUC$_w$ avaliada na amostra omitida $\kappa_\lambda = {held_out:g}$")
-    ax.set_title(rf"Estudo de Interpolação em $\kappa_\lambda = {held_out:g}$ (Ponto Held-Out)", fontweight="bold")
+    ax.set_xlabel(rf"AUC$_w$ evaluated on the held-out sample $\kappa_\lambda = {held_out:g}$")
+    ax.set_title(rf"Interpolation Study at $\kappa_\lambda = {held_out:g}$ (Held-Out Point)", fontweight="bold")
     ax.grid(True, axis="x", alpha=0.3)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -1520,33 +1563,33 @@ def plot_random_label_test(
     show: bool = True,
 ) -> plt.Figure:
     """Visualiza o Teste de Random Labels (13.4): loss final vs ln(3) e AUC vs 0.5 por seed."""
-    fig, ax = plt.subplots(1, 2, figsize=(11.2, 4.2))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((11.2, 4.2)))
     seeds = [f"Seed {int(s)}" for s in rl_df["seed"]]
     x = np.arange(len(seeds))
     chance = float(rl_df["ln_n_classes"].iloc[0]) if "ln_n_classes" in rl_df.columns else float(np.log(3.0))
 
-    b0 = ax[0].bar(x, rl_df["loss_treino_final"], width=0.5, color="#1f77b4", alpha=0.85, label="Loss final (labels aleatórios)")
-    ax[0].axhline(chance, color="#d62728", ls="--", lw=1.8, label=f"$\\ln(3) = {chance:.4f}$ (acaso puro)")
+    b0 = ax[0].bar(x, rl_df["loss_treino_final"], width=0.5, color="#1f77b4", alpha=0.85, label="Final loss (random labels)")
+    ax[0].axhline(chance, color="#d62728", ls="--", lw=1.8, label=f"$\\ln(3) = {chance:.4f}$ (pure chance)")
     for b in b0:
-        ax[0].text(b.get_x() + b.get_width() / 2.0, b.get_height() + 0.008, f"{b.get_height():.4f}", ha="center", fontsize=8.5)
+        ax[0].text(b.get_x() + b.get_width() / 2.0, b.get_height() + 0.008, f"{b.get_height():.4f}", ha="center", fontsize=14)
     ax[0].set_xticks(x)
     ax[0].set_xticklabels(seeds)
     ax[0].set_ylim(0.0, max(chance * 1.22, float(rl_df["loss_treino_final"].max()) * 1.15))
-    ax[0].set_ylabel("Cross-Entropy de Treino")
-    ax[0].set_title("Teste de Random Labels — Loss vs $\\ln(3)$", fontweight="bold")
-    ax[0].legend(fontsize=8.5)
+    ax[0].set_ylabel("Training Cross-Entropy")
+    ax[0].set_title("Random Labels Test — Loss vs $\\ln(3)$", fontweight="bold")
+    ax[0].legend()
     ax[0].grid(axis="y", alpha=0.3)
 
-    b1 = ax[1].bar(x, rl_df["AUC_vs_label_real"], width=0.5, color="#2ca02c", alpha=0.85, label="AUC vs label real")
-    ax[1].axhline(0.5, color="#d62728", ls="--", lw=1.8, label="AUC = 0.5000 (sem vazamento)")
+    b1 = ax[1].bar(x, rl_df["AUC_vs_label_real"], width=0.5, color="#2ca02c", alpha=0.85, label="AUC vs true label")
+    ax[1].axhline(0.5, color="#d62728", ls="--", lw=1.8, label="AUC = 0.5000 (no leakage)")
     for b in b1:
-        ax[1].text(b.get_x() + b.get_width() / 2.0, b.get_height() + 0.008, f"{b.get_height():.4f}", ha="center", fontsize=8.5)
+        ax[1].text(b.get_x() + b.get_width() / 2.0, b.get_height() + 0.008, f"{b.get_height():.4f}", ha="center", fontsize=14)
     ax[1].set_xticks(x)
     ax[1].set_xticklabels(seeds)
     ax[1].set_ylim(0.0, 0.72)
-    ax[1].set_ylabel("AUC ROC (Validação)")
-    ax[1].set_title("Teste de Random Labels — AUC vs Label Verdadeiro", fontweight="bold")
-    ax[1].legend(fontsize=8.5)
+    ax[1].set_ylabel("ROC AUC (Validation)")
+    ax[1].set_title("Random Labels Test — AUC vs True Label", fontweight="bold")
+    ax[1].legend()
     ax[1].grid(axis="y", alpha=0.3)
 
     fig.tight_layout()
@@ -1559,7 +1602,7 @@ def plot_seed_stability(
     show: bool = True,
 ) -> plt.Figure:
     """Visualiza a estabilidade entre seeds (13.6): média ± 1σ de AUC_w por modelo e ganho ΔAUC_w por κ_λ."""
-    fig, ax = plt.subplots(1, 2, figsize=(12.4, 4.4))
+    fig, ax = plt.subplots(1, 2, figsize=_fs((12.4, 4.4)))
     agg = seeds_df.groupby(["modelo", "kappa"])["auc_w"].agg(["mean", "std"]).reset_index()
     agg["std"] = agg["std"].fillna(0.0)
 
@@ -1578,11 +1621,11 @@ def plot_seed_stability(
             color=col,
             label=f"{m_name} ($\\mu \\pm 1\\sigma$)",
         )
-    ax[0].set_xlabel(r"Hipótese $\kappa_\lambda$")
-    ax[0].set_ylabel(r"AUC$_w$ (média $\pm 1\sigma$ entre seeds)")
-    ax[0].set_title("Estabilidade de AUC$_w$ entre Seeds", fontweight="bold")
+    ax[0].set_xlabel(r"Hypothesis $\kappa_\lambda$")
+    ax[0].set_ylabel(r"AUC$_w$ (mean $\pm 1\sigma$ across seeds)")
+    ax[0].set_title("AUC$_w$ Stability across Seeds", fontweight="bold")
     ax[0].grid(alpha=0.3)
-    ax[0].legend(fontsize=9)
+    ax[0].legend()
 
     piv = seeds_df.pivot_table(index=["kappa", "seed"], columns="modelo", values="auc_w")
     if {"AffinePNN", "DNN_AN"}.issubset(piv.columns):
@@ -1602,12 +1645,12 @@ def plot_seed_stability(
         ax[1].axhline(0.0, color="black", ls="--", lw=1.0)
         ax[1].set_xticks(x)
         ax[1].set_xticklabels([rf"$\kappa_\lambda={k:g}$" for k in diff["kappa"]])
-        ax[1].set_ylabel(r"Ganho $\Delta \mathrm{AUC}_w$ ($\mu \pm 1\sigma$)")
-        ax[1].set_title("Ganho Consistente entre Inicializações (Seeds)", fontweight="bold")
-        ax[1].legend(fontsize=9)
+        ax[1].set_ylabel(r"Gain $\Delta \mathrm{AUC}_w$ ($\mu \pm 1\sigma$)")
+        ax[1].set_title("Consistent Gain across Initializations (Seeds)", fontweight="bold")
+        ax[1].legend()
         ax[1].grid(axis="y", alpha=0.3)
     else:
-        ax[1].text(0.5, 0.5, "Requer AffinePNN e DNN_AN para ΔAUC", ha="center", va="center")
+        ax[1].text(0.5, 0.5, "Requires AffinePNN and DNN_AN for ΔAUC", ha="center", va="center")
 
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -1629,13 +1672,13 @@ def plot_physical_yields_and_significance(
     kappas = sorted(sample_df["kappa"].unique())
 
     ncols = 3 if sig_ratio_tables else 2
-    fig, axes = plt.subplots(1, ncols, figsize=(4.8 * ncols, 4.4), squeeze=False)
+    fig, axes = plt.subplots(1, ncols, figsize=_fs((4.8 * ncols, 4.4)), squeeze=False)
     x = np.arange(len(kappas))
     w_bar = 0.72 / max(len(model_names), 1)
 
     panels = [
-        ("S/B", "S/B_err_mc", rf"Razão Física $S / B$ ($\epsilon_S^+ = {chosen_eff:g}$, $w_{{\mathrm{{NLO}}}}$ assinado)"),
-        ("Z_asimov", None, rf"Asimov Nominal $Z_A$ ($\epsilon_S^+ = {chosen_eff:g}$, $w_{{\mathrm{{NLO}}}}$ assinado)"),
+        ("S/B", "S/B_err_mc", rf"Physical Ratio $S / B$ ($\epsilon_S^+ = {chosen_eff:g}$, signed $w_{{\mathrm{{NLO}}}}$)"),
+        ("Z_asimov", None, rf"Asimov Nominal $Z_A$ ($\epsilon_S^+ = {chosen_eff:g}$, signed $w_{{\mathrm{{NLO}}}}$)"),
     ]
     for p_idx, (col_key, err_key, title) in enumerate(panels):
         ax = axes[0, p_idx]
@@ -1682,17 +1725,17 @@ def plot_physical_yields_and_significance(
                     edgecolors="black",
                     linewidths=0.7,
                     zorder=6,
-                    label="Indefinido ($S\\leq 0$ ou $B\\leq 0$)" if i == 0 else None,
+                    label="Undefined ($S\\leq 0$ or $B\\leq 0$)" if i == 0 else None,
                 )
                 for xu in x[undef] + offs:
                     ax.annotate(
-                        "N/D\n($B\\leq 0$)",
+                        "N/A\n($B\\leq 0$)",
                         xy=(float(xu), 0.0),
                         xytext=(0, 8),
                         textcoords="offset points",
                         ha="center",
                         va="bottom",
-                        fontsize=7.2,
+                        fontsize=12,
                         color="#b00020",
                         fontweight="bold",
                     )
@@ -1700,9 +1743,9 @@ def plot_physical_yields_and_significance(
         ax.axhline(0.0, color="gray", lw=0.8, alpha=0.6)
         ax.set_xticks(x)
         ax.set_xticklabels([rf"$\kappa_\lambda={k:g}$" for k in kappas])
-        ax.set_title(title, fontsize=10.0, fontweight="bold")
+        ax.set_title(title, fontweight="bold")
         ax.grid(axis="y", alpha=0.3)
-        ax.legend(fontsize=8.0)
+        ax.legend()
         if has_undefined:
             ymin_cur, ymax_cur = ax.get_ylim()
             ax.set_ylim(min(ymin_cur, -0.04 * max(ymax_cur, 1.0)), max(ymax_cur * 1.15, 0.2))
@@ -1725,14 +1768,125 @@ def plot_physical_yields_and_significance(
                     f"{b.get_height():.4f}",
                     ha="center",
                     va="bottom",
-                    fontsize=7.5,
+                    fontsize=12,
                 )
         ax_sr.set_xticks(x)
         ax_sr.set_xticklabels([rf"$\kappa_\lambda={k:g}$" for k in kappas])
         ax_sr.set_ylim(0.65, 1.03)
-        ax_sr.set_title(r"Significance Ratio Ótimo ($\sigma_{\mathrm{ratio}}^*$)", fontsize=10.2, fontweight="bold")
+        ax_sr.set_title(r"Optimal Significance Ratio ($\sigma_{\mathrm{ratio}}^*$)", fontweight="bold")
         ax_sr.grid(axis="y", alpha=0.3)
-        ax_sr.legend(fontsize=8.5)
+        ax_sr.legend()
 
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
+WEIGHT_MODES = {
+    "unweighted": "Unweighted (MC count)",
+    "positive": r"Positive weights only ($\sum \max(w,0)$)",
+    "signed": r"Signed sum ($\sum w$, pos + neg)",
+}
+def _signed_weights(d: dict[str, np.ndarray]) -> np.ndarray:
+    """score_per_kappa guarda d["w"] = w_phys ASSINADO (o clip só acontece dentro dos plots/ROC)."""
+    return np.asarray(d["w"], dtype=np.float64)
+
+
+def _hist_mode(s: np.ndarray, w_signed: np.ndarray, bins: np.ndarray, mode: str):
+    """Retorna (soma por bin, erro estatístico) para o modo pedido."""
+    if mode == "unweighted":
+        w = np.ones_like(s, dtype=np.float64)
+    elif mode == "positive":
+        w = np.clip(w_signed, 0.0, None)
+    elif mode == "signed":
+        w = w_signed
+    else:
+        raise ValueError(mode)
+    h, _ = np.histogram(s, bins=bins, weights=w)
+    err = np.sqrt(np.histogram(s, bins=bins, weights=w**2)[0])
+    return h, err
+
+
+def _draw_mode(ax, bins, s_c, w_c, mode, color, ls, label):
+    """Desenha 1 histograma em escala log. Bins com soma <= 0 (só no modo signed)
+    aparecem como 'x' em |soma|, em vez de sumirem."""
+    h, err = _hist_mode(s_c, w_c, bins, mode)
+    centers = 0.5 * (bins[:-1] + bins[1:])
+    pos = h > 0
+    h_plot = np.where(pos, h, np.nan)
+    ax.step(bins[:-1], h_plot, where="post", color=color, ls=ls, lw=1.9, label=label)
+    ax.errorbar(centers[pos], h[pos], yerr=np.minimum(err[pos], h[pos] * 0.999),
+                fmt="none", ecolor=color, elinewidth=0.8, alpha=0.6)
+    neg = h < 0
+    if mode == "signed" and np.any(neg):
+        ax.plot(centers[neg], np.abs(h[neg]), "x", color=color, ms=6, mew=1.5)
+    return h
+
+
+def plot_scores_vs_events_weight_modes(
+    scores: dict[str, dict[float, dict[str, np.ndarray]]],
+    class_labels: dict[int, str],
+    kappas: Sequence[float] = (0.0, 1.0, 2.45, 5.0),
+    modes: Sequence[str] = ("unweighted", "positive", "signed"),
+    n_bins: int = 40,
+    save_dir: str | Path | None = None,
+    show: bool = True,
+) -> list[plt.Figure]:
+    """Para cada κ_λ gera:
+      (a) 1 figura combinada com um painel por modo (sem pesos | positivos | assinada)
+      (b) 1 figura SEPARADA por modo
+    Nomes: scores_vs_events_log_kl_<k>_combined.png e scores_vs_events_log_kl_<k>_<modo>.png
+    """
+    model_names = list(scores.keys())
+    is_single = len(model_names) == 1
+    class_colors = {0: "#1f77b4", 1: "#ff7f0e", 2: "#2ca02c"}
+    bins = np.linspace(0.0, 1.0, int(n_bins) + 1)
+    figs: list[plt.Figure] = []
+
+    def _short(m):
+        return "" if is_single else f" ({'Affine' if m == 'AffinePNN' else ('AN' if m == 'DNN_AN' else m)})"
+
+    def _fill(ax, fk, mode):
+        for c, cls_name in class_labels.items():
+            for i, m_name in enumerate(model_names):
+                d = scores[m_name][fk]
+                mask = d["cls"] == c
+                w_c = _signed_weights(d)[mask]
+                ls = "-" if is_single else MODEL_STYLES.get(m_name, ["-", "--", "-."][i % 3])
+                if mode == "unweighted":
+                    tot = f"N={int(mask.sum()):,d}"
+                elif mode == "positive":
+                    tot = f"Y={np.clip(w_c, 0, None).sum():.2f}"
+                else:
+                    tot = f"Y={w_c.sum():.2f}"
+                _draw_mode(ax, bins, d["s"][mask], w_c, mode,
+                           class_colors.get(c, f"C{c}"), ls, f"{cls_name}{_short(m_name)} [{tot}]")
+        ax.set_yscale("log")
+        ax.set_xlim(0.0, 1.0)
+        ax.set_xlabel(r"Network Score $P(\mathrm{HH})$")
+        ax.set_ylabel("MC events per bin" if mode == "unweighted" else "Weighted events per bin")
+        ax.grid(True, which="both", alpha=0.3)
+        ax.legend(fontsize=LEGEND_MULTICOL_FS, ncol=1 if is_single else 2)
+
+    tag_model = model_names[0] if is_single else " vs ".join(model_names)
+    for k in kappas:
+        fk = float(k)
+        # (a) combinado
+        fig, axes = plt.subplots(1, len(modes), figsize=_fs((6.3 * len(modes), 4.6)), squeeze=False)
+        for ax, mode in zip(axes[0], modes):
+            _fill(ax, fk, mode)
+            ax.set_title(WEIGHT_MODES[mode], fontweight="bold")
+        fig.suptitle(rf"{tag_model} — Score vs Events ($\kappa_\lambda = {k:g}$)  "
+                     r"[$\times$ = bin with net signed sum $<0$, shown as $|\Sigma w|$]",
+                     fontweight="bold", y=1.02)
+        fig.tight_layout()
+        sp = Path(save_dir) / f"scores_vs_events_log_kl_{_kappa_tag(fk)}_combined.png" if save_dir else None
+        figs.append(_finalize_fig(fig, save_path=sp, show=show))
+
+        # (b) separados
+        for mode in modes:
+            fig, ax = plt.subplots(figsize=_fs((7.0, 4.6)))
+            _fill(ax, fk, mode)
+            ax.set_title(rf"{tag_model} — {WEIGHT_MODES[mode]} ($\kappa_\lambda = {k:g}$)",
+                         fontweight="bold")
+            fig.tight_layout()
+            sp = Path(save_dir) / f"scores_vs_events_log_kl_{_kappa_tag(fk)}_{mode}.png" if save_dir else None
+            figs.append(_finalize_fig(fig, save_path=sp, show=show))
+    return figs
