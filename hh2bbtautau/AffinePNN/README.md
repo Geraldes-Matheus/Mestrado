@@ -1,17 +1,26 @@
-# AffinePNN em $\kappa_\lambda$ — Busca de Di-Higgs $\mathrm{HH} \to b\bar{b}\tau^+\tau^-$ (ggF) no CMS Run-3
+# AffinePNN para Busca de Pares de Bósons de Higgs ($HH \to b\bar{b}\tau^+\tau^-$)
 
-Projeto modular de Mestrado (UERJ / CMS) que implementa uma **Rede Neural Parametrizada Afim (`AffinePNN`)** condicionada no acoplamento de auto-interação trilinear do bóson de Higgs ($\kappa_\lambda$) e a compara de forma estritamente controlada contra o classificador **Single-NN (`DNN_AN`) da nota de análise CMS AN-25-103 (Seção 5.3)**.
+Projeto de pesquisa de Mestrado em Física de Altas Energias (IF-UERJ / Colaboração CMS) que implementa uma **Rede Neural Parametrizada Afim (`AffinePNN`)** para aprimorar a identificação de eventos de produção de pares de bósons de Higgs no LHC.
 
-## Motivação Física e Metodológica
+---
 
-1. **Dependência cinemática forte em $\kappa_\lambda$ (AN-25-103, Seção 5.5.3):** Na produção não-ressonante via fusão de glúons (ggF), a interferência quântica destrutiva entre os diagramas de caixa (*box*) e triângulo altera drasticamente o espectro de massa invariante $m_{HH}$ — tornando-o duro próximo a $\kappa_\lambda = 2.45$ e muito mais suave (*low-$m_{HH}$*) em $\kappa_\lambda = 5.0$. Uma rede única não-parametrizada (`DNN_AN`) treinada misturando todas as hipóteses perde eficiência significativamente em $\kappa_\lambda = 5.0$.
-2. **Arquitetura `AffinePNN` (Anzalone, Diotalevi & Bonacorsi, [arXiv:2202.00424](https://arxiv.org/abs/2202.00424)):** Em vez de apenas concatenar $\kappa_\lambda$ na entrada (`PNN_Concat`), cada bloco oculto aplica uma transformação afim condicional pós-ativação:
-   $$\mathbf{z}^{(l)} = \mathbf{h}^{(l)} \odot \mathbf{s}_l(\kappa_\lambda) + \mathbf{b}_l(\kappa_\lambda)$$
-   modulando escala e deslocamento de todos os mapas de representação intermediários em função da hipótese $\kappa_\lambda$ testada.
-3. **Comparação 100% controlada com a AN-25-103:** Ambos os modelos (`AffinePNN` e `DNN_AN`) compartilham exatamente o mesmo *backbone* (**LBN** $N=5 \to M=10$ com zeragem física exata $(0,0,0,0)$ dos 4-vetores de objetos ausentes `bjet2`, `fatjet` e `bjet1` em eventos `0-jet`, preservando `bjet1` válido em eventos `1-jet` + **Entity Embeddings** $\text{dim}=5$ + **DenseNet** de 8 blocos `Dense(128) -> BN -> ELU`), o mesmo gerador multinomial de quotas por $(\text{subprocesso} \times \text{era})$ sem pesos negativos na loss (AN 5.3.5), o mesmo otimizador **AdamW** com *weight decay* $500 / N_{\text{pesos lineares}}$ apenas nos kernels lineares do backbone (AN 5.3.4) e o mesmo monitoramento de *early stopping* ponderado pela frequência de *oversampling* (AN 5.3.6, Fig. 50).
-4. **Tratamento rigoroso dos pesos NLO na avaliação:**
-   - **Classificação e histogramas de discriminação:** `ROC`, `AUC_w`, `PR-AUC`, `Precision/Recall/F1`, *working points*, *bootstrap* e histogramas padrão de score utilizam a convenção unificada $w_{\text{clf}} = \max(w_{\text{phys}}, 0)$ por evento (garantindo curvas TPR/FPR monotonicamente não-decrescentes, desduplicação da primeira ocorrência de cada `TPR` antes de interpolações e reporte simultâneo da `AUC` sem pesos).
-   - **Rendimentos físicos esperados:** preservam integralmente os pesos NLO com sinal ($S = \sum_{i \in S} w_i$, $B = \sum_{i \in B} w_i$), reportando tanto a eficiência não-negativa $\epsilon_S^+$ quanto a eficiência física assinada $\epsilon_S^{\text{signed}}$, as incertezas estatísticas de Monte Carlo $\sigma_{\text{MC}} = \sqrt{\sum_i w_i^2}$ e a significância de Asimov **nominal** $Z_A$ (sem parâmetros de *nuisance*, sinalizando visualmente pontos indefinidos quando $S \le 0$ ou $B \le 0$).
+## Visão Geral
+
+### O Problema Físico
+Medir como o bóson de Higgs interage consigo mesmo — quantificado pelo modificador de autoacoplamento trilinear $\kappa_\lambda$ — é um dos principais objetivos da física de partículas no LHC. Na produção não-ressonante de pares de Higgs ($HH \to b\bar{b}\tau^+\tau^-$ via fusão de glúons), a interferência quântica entre os diagramas de produção altera fortemente a cinemática dos eventos (como a massa invariante do sistema $HH$ e o momento transversal das partículas) conforme $\kappa_\lambda$ varia.
+
+Isso cria um desafio direto para algoritmos de *Machine Learning*:
+* Uma **rede neural única não-parametrizada** precisa buscar um compromisso entre regimes cinemáticos muito diferentes, perdendo sensibilidade em cenários específicos.
+* Treinar **redes separadas para cada valor de $\kappa_\lambda$** aumenta o custo computacional e não permite interpolar suavemente para hipóteses intermediárias não vistas no treino.
+
+### A Solução: `AffinePNN`
+Inspirado em **Anzalone, Diotalevi & Bonacorsi ([arXiv:2202.00424](https://arxiv.org/abs/2202.00424))**, este projeto estende a rede neural utilizada como referência na análise com camadas de **condicionamento afim**.
+
+Em vez de apenas concatenar $\kappa_\lambda$ junto às variáveis de entrada, cada camada oculta modula dinamicamente suas ativações intermediárias com fatores de escala e deslocamento aprendidos em função do parâmetro físico:
+
+$$\mathbf{z}^{(l)} = \mathbf{h}^{(l)} \odot \mathbf{s}_l(\kappa_\lambda) + \mathbf{b}_l(\kappa_\lambda)$$
+
+Com um acréscimo mínimo de parâmetros, uma única rede consegue adaptar sua fronteira de decisão para diferentes regimes de $\kappa_\lambda$ e generalizar de forma contínua ao longo do espaço de parâmetros.
 
 ---
 
@@ -24,7 +33,7 @@ Projeto modular de Mestrado (UERJ / CMS) que implementa uma **Rede Neural Parame
 │   ├── affine.yaml                 # Arquitetura AffinePNN (LBN + DenseNet + AffineConditioning)
 │   ├── dnn_an.yaml                 # Baseline DNN da AN-25-103 (Single-NN sem κ_λ)
 │   ├── pnn_concat.yaml             # Baseline PNN clássica (κ_λ concatenado na entrada)
-│   └── training.yaml               # Caminhos, eras, quotas (AN 5.3.5), treino (AN 5.3.6) e avaliação
+│   └── training.yaml               # Caminhos, eras, quotas (AN 5.3.5), treino (AN 5.3.6), SingleDNN e 5-fold CV
 ├── condor/
 │   ├── README_condor.md            # Guia passo-a-passo de submissão no CERN lxplus + EOS + GPU
 │   ├── run_job.sh                  # Wrapper bash para os worker nodes do HTCondor
@@ -36,29 +45,33 @@ Projeto modular de Mestrado (UERJ / CMS) que implementa uma **Rede Neural Parame
 ├── notebooks/
 │   ├── 01_parquet_analysis.ipynb       # Leitura dos Parquets, eras, reescala de pesos NLO, ESS e duplicatas
 │   ├── 02_feature_analysis.ipynb       # Análise das 56 features, pré-processamento, LBN 4-vetores e m_HH vs κ_λ
-│   ├── 03_training.ipynb               # Treinamento interativo via notebook (lendo configs/ e src/)
+│   ├── 03_training.ipynb               # Treinamento interativo (padrão, SingleDNN por κ_λ e 5-fold CV)
 │   ├── 04_validation_diagnostics.ipynb # Validação profunda, Fig. 50 AN, KS, caudas CE/BN/LBN, matriz κ e sculpting
-│   └── 05_results_and_plots.ipynb      # AffinePNN pura + AffinePNN vs DNN_AN (ROC/PR/F1/Scores log) + Export ONNX
+│   └── 05_results_and_plots.ipynb      # AffinePNN pura + AffinePNN vs DNN_AN vs SingleDNN (estilo CMS) + Export ONNX
 ├── outputs/
 │   ├── checkpoints/                # Modelos (.keras), normalização (.csv), encoders (.json) e históricos
+│   ├── cv/                         # Validação cruzada 5-fold (fold_0..4/ + cv_summary/ com média ± std e OOF)
 │   ├── exported_models/            # Pacotes completos (ONNX, ONNX End-to-End, SavedModel, .keras, .h5, .npz, SHA256)
 │   ├── logs/                       # Logs de execução e logs .out/.err/.log do HTCondor
 │   ├── metrics/                    # Tabelas CSV de métricas, comparações, rendimentos e diagnósticos
-│   ├── plots/                      # Figuras geradas em alta resolução (affine_pure/, comparison/, performance/)
-│   └── predictions/                # Arquivos Parquet de scores inferidos
+│   ├── plots/                      # Figuras CMS em PNG (300 DPI) e PDF (affine_pure/, comparison/, all_kappas/, cv_oof/)
+│   └── predictions/                # Arquivos Parquet / NPZ de scores inferidos
 ├── scripts/
-│   ├── train.py                    # CLI de treinamento (local, lxplus ou HTCondor) + exportação automática
+│   ├── train.py                    # CLI de treinamento (padrão, --single-kappa-dnns, --kfold, --fold, --aggregate-only)
 │   ├── evaluate.py                 # CLI de avaliação, diagnósticos e geração completa de plots
 │   ├── export_model.py             # CLI para empacotar checkpoints existentes em ONNX/SavedModel/NPZ
 │   ├── inference.py                # CLI de inferência (suporta Keras ou --use-onnx via ONNX Runtime)
 │   ├── sanity_studies.py           # CLI de testes pesados (random-label, interpolação e seeds)
 │   └── generate_synthetic_data.py  # Gerador de Parquets sintéticos para testes fora do EOS
-└── src/
-    ├── data/                       # parquet_dataset.py, preprocessing.py, weights.py, sampler.py, synthetic.py
-    ├── models/                     # affine_layers.py, embeddings.py, affine_dnn.py, export.py
-    ├── training/                   # callbacks.py, losses.py, diagnostics.py, train.py
-    ├── evaluation/                 # roc.py, significance.py, score_distributions.py, kappa_scan.py, evaluate.py, plotting.py, performance_plots.py
-    └── utils/                      # config.py, logging_utils.py, paths.py, seed.py
+├── src/
+│   ├── data/                       # parquet_dataset.py, preprocessing.py (incl. k-fold 3/1/1), weights.py, sampler.py, synthetic.py
+│   ├── models/                     # affine_layers.py, embeddings.py, affine_dnn.py, export.py
+│   ├── training/                   # callbacks.py, cross_validation.py, diagnostics.py, losses.py, train.py
+│   ├── evaluation/                 # roc.py, significance.py, score_distributions.py, kappa_scan.py, evaluate.py, plotting.py, performance_plots.py, all_kappas_plots.py
+│   └── utils/                      # config.py, logging_utils.py, paths.py, seed.py, style.py (estilo CMS + Okabe-Ito)
+├── pyproject.toml                  # Metadados do pacote e entrypoints CLI (hh-train, hh-evaluate, etc.)
+├── requirements.txt                # Dependências Python (TensorFlow, ONNX, mplhep, matplotlib, etc.)
+└── README.md                       # Documentação principal do projeto
 ```
 
 ---
@@ -91,6 +104,16 @@ Consulte [`condor/README_condor.md`](condor/README_condor.md) para instruções 
 ```bash
 # Treinar AffinePNN e DNN_AN usando a configuração padrão:
 python scripts/train.py --config configs/default.yaml
+
+# Treinar também 1 SingleDNN especialista para cada κ_λ:
+python scripts/train.py --models affine dnn_an --single-kappa-dnns
+
+# Treinar com Validação Cruzada 5-Fold (3/1/1) e SingleDNNs:
+python scripts/train.py --models affine dnn_an --single-kappa-dnns --kfold
+
+# Rodar 1 fold por job em paralelo e agregar ao final:
+python scripts/train.py --models affine dnn_an --single-kappa-dnns --kfold --fold 0 --no-aggregate
+python scripts/train.py --aggregate-only
 
 # Avaliar os checkpoints salvos na validação com diagnósticos e varredura em κ_λ:
 python scripts/evaluate.py --config configs/default.yaml --diagnostics --kappa-scan
