@@ -30,9 +30,9 @@ from src.evaluation.significance import ams_significance_scan
 
 ScoresDict = dict[str, dict[float, dict[str, np.ndarray]]]
 
-# Affine = solid, DNN_AN = dotted (as requested)
-LINESTYLES = {"AffinePNN": "-", "DNN_AN": ":"}
-LINEWIDTHS = {"AffinePNN": 2.0, "DNN_AN": 2.6}
+# Affine = solid, DNN_AN = dotted, SingleDNN = dashed
+LINESTYLES = {"AffinePNN": "-", "DNN_AN": ":", "SingleDNN": "--"}
+LINEWIDTHS = {"AffinePNN": 2.0, "DNN_AN": 2.6, "SingleDNN": 2.2}
 EXTRA_COLORS = ["#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"]
 
 

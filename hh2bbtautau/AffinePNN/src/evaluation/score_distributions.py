@@ -50,6 +50,39 @@ def score_per_kappa(
     return out
 
 
+def score_single_kappa_ensemble(
+    models_by_kappa: dict[float, keras.Model],
+    df: pd.DataFrame,
+    x_cont: np.ndarray,
+    x_cat: dict[str, np.ndarray],
+    kappas: Sequence[float] = (0.0, 1.0, 2.45, 5.0),
+    kappa_norm: float = 5.0,
+    batch_size: int = 8192,
+) -> dict[float, dict[str, np.ndarray]]:
+    """Avalia um conjunto de SingleDNNs especialistas, usando para cada `k` o modelo treinado em `k`."""
+    out: dict[float, dict[str, np.ndarray]] = {}
+    for k in kappas:
+        kf = float(k)
+        matched_model = None
+        for mk, m in models_by_kappa.items():
+            if np.isclose(float(mk), kf):
+                matched_model = m
+                break
+        if matched_model is None:
+            raise KeyError(f"Modelo SingleDNN para kappa_lambda={kf} não encontrado em {list(models_by_kappa)}.")
+        res = score_per_kappa(
+            model=matched_model,
+            df=df,
+            x_cont=x_cont,
+            x_cat=x_cat,
+            kappas=[kf],
+            kappa_norm=kappa_norm,
+            batch_size=batch_size,
+        )
+        out[kf] = res[kf]
+    return out
+
+
 def overtraining_ks(
     model: keras.Model,
     train_df: pd.DataFrame,

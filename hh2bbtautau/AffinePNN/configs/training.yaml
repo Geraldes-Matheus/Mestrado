@@ -56,6 +56,15 @@ training:
   lr_factor: 0.5
   min_lr: 1.0e-6
   verbose: "auto"                 # "auto" -> 1 em terminal interativo/notebook, 2 em batch (HTCondor)
+  train_single_kappa_dnns: false        # true -> treina uma SingleDNN (mesma arquitetura da DNN_AN) para cada kappa_lambda
+  single_kappa_base_model: "dnn_an"     # arquitetura base clonada para cada kappa_lambda
+  single_kappa_name_prefix: "SingleDNN" # gera SingleDNN_kl0, SingleDNN_kl1, SingleDNN_kl2p45, SingleDNN_kl5
+
+cross_validation:
+  enabled: false
+  n_folds: 5
+  scheme: "cms_3_1_1"             # 3 folds treino (60%), 1 fold val (20%), 1 fold test OOF (20%)
+  folds_to_run: null              # null = todos [0..n_folds-1]; ou lista ex. [0] para 1 fold no HTCondor
 
 evaluation:
   eval_batch_size: 8192

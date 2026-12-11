@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from pathlib import Path
@@ -18,6 +19,52 @@ from src.training.callbacks import LogLRCallback
 from src.utils.logging_utils import resolve_keras_verbose
 from src.utils.paths import OutputPaths
 from src.utils.seed import set_all_seeds
+
+
+def kappa_tag(k: float) -> str:
+    """Converte um valor de κ_λ em tag segura para nomes de arquivos e modelos (ex.: 2.45 -> '2p45')."""
+    return f"{float(k):g}".replace(".", "p").replace("-", "m")
+
+
+def single_kappa_model_names(cfg: dict[str, Any]) -> dict[float, str]:
+    """Retorna `{kappa: nome_modelo}` para as SingleDNNs configuradas em `physics.kappa_grid`."""
+    prefix = cfg.get("training", {}).get("single_kappa_name_prefix", "SingleDNN")
+    return {float(k): f"{prefix}_kl{kappa_tag(float(k))}" for k in cfg["physics"]["kappa_grid"]}
+
+
+def expand_single_kappa_models(
+    cfg: dict[str, Any],
+    model_keys: list[str] | None = None,
+    enabled: bool | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Clona `single_kappa_base_model` (padrão `dnn_an`) para cada κ_λ quando ativado."""
+    cfg_out = copy.deepcopy(cfg)
+    tcfg = cfg_out.get("training", {})
+    keys = list(model_keys if model_keys is not None else tcfg.get("models_to_train", []))
+    use_single = bool(tcfg.get("train_single_kappa_dnns", False)) if enabled is None else bool(enabled)
+
+    if use_single:
+        base_key = tcfg.get("single_kappa_base_model", "dnn_an")
+        prefix = tcfg.get("single_kappa_name_prefix", "SingleDNN")
+        if base_key not in cfg_out.get("models", {}):
+            raise KeyError(
+                f"Modelo base '{base_key}' não definido em `cfg['models']`. Disponíveis: {list(cfg_out.get('models', {}))}"
+            )
+        for k in cfg_out["physics"]["kappa_grid"]:
+            kf = float(k)
+            tag = kappa_tag(kf)
+            s_key = f"single_dnn_kl{tag}"
+            s_name = f"{prefix}_kl{tag}"
+            cloned = copy.deepcopy(cfg_out["models"][base_key])
+            cloned["name"] = s_name
+            cloned["train_kappas"] = [kf]
+            cloned["single_kappa_target"] = kf
+            cloned["single_kappa_group"] = prefix
+            cfg_out["models"][s_key] = cloned
+            if s_key not in keys:
+                keys.append(s_key)
+
+    return cfg_out, keys
 
 
 def create_generator_for_model(

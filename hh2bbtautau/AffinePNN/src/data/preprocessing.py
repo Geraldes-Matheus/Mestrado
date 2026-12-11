@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from src.data.parquet_dataset import (
     clean_and_check_data_quality,
@@ -546,4 +546,173 @@ def prepare_datasets_from_config(
         cat_preprocessor=cat_prep,
         file_info=file_info,
         quality_report=quality_report,
+    )
+
+
+def load_and_clean_all_from_config(
+    cfg: dict[str, Any],
+    verbose: bool = True,
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Carrega todos os parquets, limpa sentinelas e aplica o pré-processamento físico uma única vez."""
+    feats_cfg = cfg["features"]
+    cont_cols = feats_cfg["continuous_features"]
+    cat_cols = feats_cfg["categorical_features"]
+
+    df_all, file_info = load_all_parquets(
+        parquet_dir=cfg["paths"]["parquet_dir"],
+        eras=cfg["data"]["eras"],
+        groups=cfg["data"]["groups"],
+        columns_to_load=feats_cfg["columns_to_load"],
+        weight_col=feats_cfg["weight_col"],
+        kappa_map=cfg["physics"]["kappa_map"],
+        max_events_per_file=cfg["data"]["max_events_per_file"],
+        chunk_size=cfg["data"]["chunk_size"],
+        seed=cfg["seed"],
+        verbose=verbose,
+    )
+
+    df_all, quality_report = clean_and_check_data_quality(
+        df=df_all,
+        continuous_features=cont_cols,
+        categorical_features=cat_cols,
+        sentinels=feats_cfg.get("sentinels", [-99999.0, -9999.0, -999.0]),
+        missing_masks=feats_cfg.get("missing_object_masks"),
+        verbose=verbose,
+    )
+
+    apply_physical_preprocessing(
+        df=df_all,
+        continuous_features=cont_cols,
+        cov_cols=feats_cfg.get("cov_cols", []),
+        missing_masks=feats_cfg.get("missing_object_masks", {}),
+        mask_bjet1_always_on_no_pair=bool(feats_cfg.get("mask_bjet1_always_on_no_pair", False)),
+    )
+    return df_all, file_info, quality_report
+
+
+def assign_stratified_kfold_ids(
+    df_all: pd.DataFrame,
+    n_folds: int = 5,
+    seed: int = 42,
+    verbose: bool = True,
+) -> np.ndarray:
+    """Atribui índices de fold `0..n_folds-1` estratificados por `(parquet_group, era)`."""
+    if int(n_folds) < 3:
+        raise ValueError(f"Esquema rotativo 3/1/1 exige n_folds >= 3; recebido n_folds={n_folds}.")
+
+    strat = df_all["parquet_group"].astype(str) + "_" + df_all["era"].astype(str)
+    skf = StratifiedKFold(n_splits=int(n_folds), shuffle=True, random_state=int(seed))
+    fold_ids = np.empty(len(df_all), dtype=np.int32)
+    dummy_x = np.zeros(len(df_all), dtype=np.int8)
+    for k, (_, val_idx) in enumerate(skf.split(dummy_x, strat)):
+        fold_ids[val_idx] = int(k)
+
+    if verbose:
+        counts = {int(k): int((fold_ids == k).sum()) for k in range(int(n_folds))}
+        print(f"K-Fold estratificado ({n_folds} folds): eventos por fold = {counts}")
+    return fold_ids
+
+
+def build_fold_prepared_data(
+    df_all: pd.DataFrame,
+    fold_ids: np.ndarray,
+    fold_idx: int,
+    n_folds: int,
+    cfg: dict[str, Any],
+    existing_checkpoints_dir: str | Path | None = None,
+    save_checkpoints_dir: str | Path | None = None,
+    file_info: pd.DataFrame | None = None,
+    quality_report: dict[str, Any] | None = None,
+    verbose: bool = True,
+) -> PreparedData:
+    """Constrói `PreparedData` para um fold no esquema rotativo CMS 3/1/1:
+    - test  = fold `fold_idx` (1/n_folds = 20% em 5-fold)
+    - val   = fold `(fold_idx + 1) % n_folds` (1/n_folds = 20% em 5-fold)
+    - train = demais folds ((n_folds - 2)/n_folds = 60% em 5-fold)
+
+    Scaler e encoders são ajustados EXCLUSIVAMENTE no conjunto `train` do fold.
+    """
+    n_folds_i = int(n_folds)
+    test_fold = int(fold_idx)
+    val_fold = (test_fold + 1) % n_folds_i
+
+    idx_te = np.where(fold_ids == test_fold)[0]
+    idx_va = np.where(fold_ids == val_fold)[0]
+    idx_tr = np.where((fold_ids != test_fold) & (fold_ids != val_fold))[0]
+
+    f_te = 1.0 / n_folds_i
+    f_va = 1.0 / n_folds_i
+    f_tr = float(n_folds_i - 2) / n_folds_i
+
+    def _slice(idx: np.ndarray, frac: float) -> pd.DataFrame:
+        d = df_all.iloc[idx].copy().reset_index(drop=True)
+        d["_orig_idx"] = idx.astype(np.int64)
+        d["w_phys"] = d["w_phys"] / frac
+        return d
+
+    splits = {
+        "train": _slice(idx_tr, f_tr),
+        "val": _slice(idx_va, f_va),
+        "test": _slice(idx_te, f_te),
+    }
+
+    kgrid_arr = np.asarray(cfg["physics"]["kappa_grid"], dtype=np.float32)
+    class_labels = cfg["physics"]["class_labels"]
+    for i, (split_name, d) in enumerate(splits.items()):
+        add_eval_kappa(d, kgrid_arr, int(cfg["seed"]) + 1000 * test_fold + 100 + i)
+        if verbose:
+            cls_str = " | ".join(
+                f"{class_labels[c]}={int((d['label'] == c).sum()):,d}" for c in class_labels
+            )
+            print(f"[Fold {test_fold}] {split_name:5s}: {len(d):>9,d} eventos | {cls_str}")
+
+    feats_cfg = cfg["features"]
+    cont_cols = feats_cfg["continuous_features"]
+    cat_cols = feats_cfg["categorical_features"]
+
+    if existing_checkpoints_dir is not None:
+        ckpt = Path(existing_checkpoints_dir)
+        scaler = FeatureScaler.load_csv(ckpt / "normalization_train_only.csv")
+        cat_prep = CategoricalPreprocessor.load_json(ckpt / "config_encoders.json")
+    else:
+        scaler = FeatureScaler(cont_cols).fit(splits["train"])
+        cat_prep = CategoricalPreprocessor(
+            categorical_features=cat_cols,
+            domains=feats_cfg.get("categorical_domains", {}),
+        ).fit(splits["train"])
+
+    if save_checkpoints_dir is not None:
+        sdir = Path(save_checkpoints_dir)
+        sdir.mkdir(parents=True, exist_ok=True)
+        scaler.save_csv(sdir / "normalization_train_only.csv")
+        cat_prep.save_json(
+            sdir / "config_encoders.json",
+            continuous_features=cont_cols,
+            kappa_norm=cfg["physics"]["kappa_norm"],
+            kappa_grid=cfg["physics"]["kappa_grid"],
+        )
+        fold_info = {
+            "fold_idx": test_fold,
+            "n_folds": n_folds_i,
+            "val_fold": val_fold,
+            "test_fold": test_fold,
+            "f_tr": f_tr,
+            "f_va": f_va,
+            "f_te": f_te,
+            "counts": {k: int(len(v)) for k, v in splits.items()},
+        }
+        with open(sdir / "fold_info.json", "w", encoding="utf-8") as f:
+            json.dump(fold_info, f, indent=2)
+
+    x_cont = {k: scaler.transform(d) for k, d in splits.items()}
+    x_cat = {k: cat_prep.transform(d) for k, d in splits.items()}
+
+    return PreparedData(
+        splits=splits,
+        x_cont=x_cont,
+        x_cat=x_cat,
+        scaler=scaler,
+        cat_preprocessor=cat_prep,
+        file_info=file_info if file_info is not None else pd.DataFrame(),
+        quality_report=quality_report if quality_report is not None else {},
     )

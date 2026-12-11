@@ -22,11 +22,13 @@ MODEL_COLORS = {
     "AffinePNN": "#1f77b4",
     "DNN_AN": "#ff7f0e",
     "PNN_Concat": "#2ca02c",
+    "SingleDNN": "#d62728",
 }
 MODEL_STYLES = {
     "AffinePNN": "-",
     "DNN_AN": "--",
     "PNN_Concat": "-.",
+    "SingleDNN": ":",
 }
 
 

@@ -29,8 +29,14 @@ from src.data.preprocessing import check_four_vectors, make_inputs, prepare_data
 from src.data.sampler import pool_report
 from src.data.weights import oversampling_frequency_weights, weight_report
 from src.evaluation.evaluate import run_full_evaluation
+from src.training.cross_validation import aggregate_kfold_results, run_kfold_training
 from src.training.losses import an_style_loss
-from src.training.train import create_generator_for_model, save_model_bundle, train_model
+from src.training.train import (
+    create_generator_for_model,
+    expand_single_kappa_models,
+    save_model_bundle,
+    train_model,
+)
 from src.utils.config import apply_overrides, load_config
 from src.utils.logging_utils import get_logger
 from src.utils.paths import OutputPaths
@@ -50,6 +56,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip-eval", action="store_true", help="Pula a avaliação automática no conjunto de validação")
     parser.add_argument("--export", action="store_true", help="Força exportação ONNX/SavedModel/Keras ao final")
     parser.add_argument("--skip-export", action="store_true", help="Desativa exportação automática ONNX/SavedModel")
+    parser.add_argument(
+        "--single-kappa-dnns",
+        action="store_true",
+        help="Treina uma SingleDNN (arquitetura DNN_AN) dedicada para cada kappa_lambda do grid",
+    )
+    parser.add_argument("--kfold", action="store_true", help="Ativa Validação Cruzada K-Fold rotativa 3/1/1")
+    parser.add_argument("--n-folds", type=int, default=None, help="Número de folds para CV (padrão YAML: 5)")
+    parser.add_argument("--fold", type=int, nargs="+", default=None, help="Executa apenas os folds especificados (ex: --fold 0)")
+    parser.add_argument("--no-aggregate", action="store_true", help="No modo --kfold, não agrega ao final (útil em jobs paralelos)")
+    parser.add_argument("--aggregate-only", action="store_true", help="Apenas agrega os folds concluídos em outputs/cv/ sem treinar")
     parser.add_argument("--set", dest="overrides", action="append", default=[], help="Overrides chave.subchave=valor")
     return parser.parse_args()
 
@@ -69,8 +85,16 @@ def main() -> None:
         extra_overrides.append(f"training.epochs={args.epochs}")
     if args.steps_per_epoch is not None:
         extra_overrides.append(f"training.steps_per_epoch={args.steps_per_epoch}")
+    if args.single_kappa_dnns:
+        extra_overrides.append("training.train_single_kappa_dnns=true")
+    if args.kfold:
+        extra_overrides.append("cross_validation.enabled=true")
+    if args.n_folds is not None:
+        extra_overrides.append(f"cross_validation.n_folds={args.n_folds}")
     if extra_overrides:
         cfg = apply_overrides(cfg, extra_overrides)
+    if args.fold is not None:
+        cfg.setdefault("cross_validation", {})["folds_to_run"] = [int(f) for f in args.fold]
 
     out_paths = OutputPaths.from_root(cfg["paths"]["output_dir"], create=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -78,6 +102,18 @@ def main() -> None:
 
     gpus = configure_gpu_memory_growth()
     set_all_seeds(cfg["seed"])
+
+    if args.aggregate_only:
+        logger.info("Modo --aggregate-only: agregando resultados K-Fold em %s", out_paths.root / "cv")
+        aggregate_kfold_results(
+            cv_root=out_paths.root / "cv",
+            cfg=cfg,
+            n_folds=cfg.get("cross_validation", {}).get("n_folds"),
+            verbose=True,
+        )
+        logger.info("Agregação K-Fold concluída.")
+        return
+
     logger.info("Iniciando pipeline de treino | seed=%d | GPUs=%s", cfg["seed"], gpus or "CPU")
 
     if args.synthetic:
@@ -98,6 +134,31 @@ def main() -> None:
     if bad_cols:
         raise RuntimeError(f"Colunas proibidas detectadas nas features: {bad_cols}")
     logger.info("Checagem 13.1 OK: 49 contínuas + 7 categóricas limpas.")
+
+    cfg, model_keys = expand_single_kappa_models(cfg, model_keys=args.models)
+    exp_cfg = cfg.get("export", {})
+    should_export = (args.export or exp_cfg.get("enabled_after_training", True)) and not args.skip_export
+
+    if cfg.get("cross_validation", {}).get("enabled", False):
+        cv_cfg = cfg["cross_validation"]
+        logger.info(
+            "Modo Validação Cruzada K-Fold ativado (n_folds=%s, folds_to_run=%s, modelos=%s)",
+            cv_cfg.get("n_folds", 5),
+            cv_cfg.get("folds_to_run"),
+            model_keys,
+        )
+        run_kfold_training(
+            cfg=cfg,
+            model_keys=model_keys,
+            out_paths=out_paths,
+            folds_to_run=cv_cfg.get("folds_to_run"),
+            skip_eval=args.skip_eval,
+            should_export=should_export,
+            run_aggregate=not args.no_aggregate,
+            logger=logger,
+        )
+        logger.info("Validação Cruzada K-Fold concluída. Artefatos em: %s", out_paths.root / "cv")
+        return
 
     # 2. Carregamento, limpeza, split estratificado, normalização treino-only e embeddings
     data = prepare_datasets_from_config(cfg, save_checkpoints_dir=out_paths.checkpoints, verbose=True)
@@ -123,8 +184,8 @@ def main() -> None:
         kappa_norm=cfg["physics"]["kappa_norm"],
     )
 
-    model_keys = args.models or cfg["training"]["models_to_train"]
     trained_models = {}
+    full_kappa_models = {}
     all_meta = {}
     all_hist = {}
     ref_gen = None
@@ -134,9 +195,10 @@ def main() -> None:
         if m_key not in cfg["models"]:
             raise KeyError(f"Modelo '{m_key}' não definido em configs. Disponíveis: {list(cfg['models'])}")
         m_name = cfg["models"][m_key].get("name", m_key)
+        is_full_kappa = cfg["models"][m_key].get("train_kappas") is None
 
         gen = create_generator_for_model(cfg, m_key, data)
-        if ref_gen is None:
+        if ref_gen is None and is_full_kappa:
             ref_gen = gen
             pool_df = pool_report(gen, steps=len(gen), epochs=cfg["training"]["epochs"], verbose=True)
             pool_df.to_csv(out_paths.metrics / "training_pool_report.csv", index=False)
@@ -147,7 +209,7 @@ def main() -> None:
             class_fraction=cfg["sampling"]["class_batch_fraction"],
             clip=cfg["sampling"]["val_freq_clip"],
         )
-        if ref_val_freq_w is None:
+        if ref_val_freq_w is None and is_full_kappa:
             ref_val_freq_w = val_w
             weight_report(val_df, val_w, cfg["physics"]["class_labels"], title="VALIDAÇÃO: val_freq_w (early stopping)")
 
@@ -171,6 +233,8 @@ def main() -> None:
             meta["elapsed_seconds"],
         )
         trained_models[m_name] = model
+        if is_full_kappa:
+            full_kappa_models[m_name] = model
         all_meta[m_name] = meta
         all_hist[m_name] = hist_dict
 
@@ -179,25 +243,26 @@ def main() -> None:
         json.dump({"config": cfg, "models_trained": all_meta, "timestamp": ts}, f, indent=2)
 
     # 5. Avaliação pós-treino rápida em validação + loss estilo Fig. 50 da AN
-    if not args.skip_eval and trained_models and ref_gen is not None and ref_val_freq_w is not None:
-        fig50_df = an_style_loss(
-            models=trained_models,
-            train_df=data.splits["train"],
-            x_cont_train=data.x_cont["train"],
-            x_cat_train=data.x_cat["train"],
-            val_inputs=val_inputs,
-            val_y=val_y,
-            val_freq_w=ref_val_freq_w,
-            gen_ref=ref_gen,
-            kappa_norm=cfg["physics"]["kappa_norm"],
-            class_fraction=cfg["sampling"]["class_batch_fraction"],
-            val_freq_clip=cfg["sampling"]["val_freq_clip"],
-            batch_size=cfg["evaluation"]["eval_batch_size"],
-            seed=cfg["seed"],
-        )
-        print("\nLoss estilo Fig. 50 da AN (sem oversampling, ponderada por frequência):")
-        print(fig50_df.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
-        fig50_df.to_csv(out_paths.metrics / "an_fig50_loss_comparison.csv", index=False)
+    if not args.skip_eval and trained_models:
+        if full_kappa_models and ref_gen is not None and ref_val_freq_w is not None:
+            fig50_df = an_style_loss(
+                models=full_kappa_models,
+                train_df=data.splits["train"],
+                x_cont_train=data.x_cont["train"],
+                x_cat_train=data.x_cat["train"],
+                val_inputs=val_inputs,
+                val_y=val_y,
+                val_freq_w=ref_val_freq_w,
+                gen_ref=ref_gen,
+                kappa_norm=cfg["physics"]["kappa_norm"],
+                class_fraction=cfg["sampling"]["class_batch_fraction"],
+                val_freq_clip=cfg["sampling"]["val_freq_clip"],
+                batch_size=cfg["evaluation"]["eval_batch_size"],
+                seed=cfg["seed"],
+            )
+            print("\nLoss estilo Fig. 50 da AN (sem oversampling, ponderada por frequência):")
+            print(fig50_df.to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+            fig50_df.to_csv(out_paths.metrics / "an_fig50_loss_comparison.csv", index=False)
 
         run_full_evaluation(
             models=trained_models,
@@ -209,8 +274,6 @@ def main() -> None:
         )
 
     # 6. Exportação completa (ONNX + End2End ONNX + SavedModel + Keras + H5 + NPZ + manifesto)
-    exp_cfg = cfg.get("export", {})
-    should_export = (args.export or exp_cfg.get("enabled_after_training", True)) and not args.skip_export
     if should_export and trained_models:
         from src.models.export import export_complete_model_bundle
 
