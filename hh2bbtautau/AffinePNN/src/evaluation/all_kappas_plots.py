@@ -23,32 +23,42 @@ from typing import Sequence
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.evaluation.performance_plots import KAPPA_COLORS, metrics_vs_score
-from src.evaluation.plotting import _finalize_fig, _fs, LEGEND_MULTICOL_FS
+from src.evaluation.performance_plots import metrics_vs_score
+from src.evaluation.plotting import _finalize_fig
 from src.evaluation.roc import auc_from_roc, weighted_roc
 from src.evaluation.significance import ams_significance_scan
+from src.utils.style import (
+    KAPPA_COLORS,
+    LEGEND_MULTICOL_FS,
+    MODEL_STYLES,
+    add_cms_label,
+    add_dual_legends,
+    add_panel_tag,
+    figsize,
+    get_kappa_color,
+    get_model_linestyle,
+    get_model_linewidth,
+    style_axis,
+    symlog_linthresh,
+)
 
 ScoresDict = dict[str, dict[float, dict[str, np.ndarray]]]
 
-# Affine = solid, DNN_AN = dotted, SingleDNN = dashed
-LINESTYLES = {"AffinePNN": "-", "DNN_AN": ":", "SingleDNN": "--"}
-LINEWIDTHS = {"AffinePNN": 2.0, "DNN_AN": 2.6, "SingleDNN": 2.2}
-EXTRA_COLORS = ["#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"]
+
+def _fs(size: tuple[float, float]) -> tuple[float, float]:
+    return figsize(size[0], size[1])
 
 
 def _kcolor(k: float, i: int) -> str:
-    for kk, c in KAPPA_COLORS.items():
-        if np.isclose(kk, k):
-            return c
-    return EXTRA_COLORS[i % len(EXTRA_COLORS)]
+    return get_kappa_color(float(k), i)
 
 
 def _ls(model: str, j: int) -> str:
-    return LINESTYLES.get(model, ["-", ":", "--", "-."][j % 4])
+    return get_model_linestyle(model, j)
 
 
 def _lw(model: str) -> float:
-    return LINEWIDTHS.get(model, 2.0)
+    return get_model_linewidth(model)
 
 
 def _get(scores: ScoresDict, name: str, k: float) -> dict[str, np.ndarray]:
@@ -62,14 +72,9 @@ def _ktag(k: float) -> str:
     return f"{float(k):g}".replace(".", "p").replace("-", "m")
 
 
-def _legends(ax: plt.Axes, names: Sequence[str], loc_kappa: str, loc_model: str) -> None:
-    """Two legends in the same axis: colors = κ_λ, line styles = models."""
-    from matplotlib.lines import Line2D
-
-    leg_k = ax.legend(loc=loc_kappa, title=r"$\kappa_\lambda$")
-    ax.add_artist(leg_k)
-    handles = [Line2D([0], [0], color="black", ls=_ls(n, j), lw=_lw(n), label=n) for j, n in enumerate(names)]
-    ax.legend(handles=handles, loc=loc_model, title="Model")
+def _legends(target: plt.Figure | plt.Axes, kappas: Sequence[float], names: Sequence[str], outside: bool = True) -> None:
+    """Duas legendas independentes: cores = κ_λ, estilos de linha em preto = arquiteturas."""
+    add_dual_legends(target, kappas=kappas, model_names=names, outside=outside)
 
 
 # ------------------------------------------------------------------------------
@@ -80,14 +85,9 @@ def _draw_roc(ax, scores, names, ks, with_auc=True):
         for i, k in enumerate(ks):
             d = _get(scores, n, k)
             fpr, tpr = weighted_roc(d["y"], d["s"], d["w"])
-            lab = rf"$\kappa_\lambda={k:g}$" if j == 0 else None
-            ax.plot(fpr, tpr, color=_kcolor(k, i), ls=_ls(n, j), lw=_lw(n), label=lab)
-    ax.plot([0, 1], [0, 1], ":", color="gray", lw=0.9)
-    ax.set_xlabel(r"Background efficiency $\epsilon_B$")
-    ax.set_ylabel(r"Signal efficiency $\epsilon_S$")
-    ax.set_title("ROC curves", fontweight="bold")
-    ax.grid(alpha=0.3)
-    _legends(ax, names, "lower right", "center right")
+            ax.plot(fpr, tpr, color=_kcolor(k, i), ls=_ls(n, j), lw=_lw(n))
+    ax.plot([0, 1], [0, 1], ":", color="#777777", lw=1.0)
+    style_axis(ax, xlabel=r"Background efficiency $\epsilon_B$", ylabel=r"Signal efficiency $\epsilon_S$", xlim=(0.0, 1.0), ylim=(0.0, 1.02), grid=False)
 
 
 def _draw_rejection(ax, scores, names, ks):
@@ -96,30 +96,17 @@ def _draw_rejection(ax, scores, names, ks):
             d = _get(scores, n, k)
             fpr, tpr = weighted_roc(d["y"], d["s"], d["w"])
             m = (tpr > 0.02) & (fpr > 0)
-            lab = rf"$\kappa_\lambda={k:g}$" if j == 0 else None
-            ax.plot(tpr[m], 1.0 / fpr[m], color=_kcolor(k, i), ls=_ls(n, j), lw=_lw(n), label=lab)
-    ax.set_yscale("log")
-    ax.set_xlabel(r"Signal efficiency $\epsilon_S$")
-    ax.set_ylabel(r"Background rejection $1/\epsilon_B$")
-    ax.set_title("Background rejection vs signal efficiency", fontweight="bold")
-    ax.grid(alpha=0.3, which="both")
-    _legends(ax, names, "upper right", "lower left")
+            ax.plot(tpr[m], 1.0 / fpr[m], color=_kcolor(k, i), ls=_ls(n, j), lw=_lw(n))
+    style_axis(ax, xlabel=r"Signal efficiency $\epsilon_S$", ylabel=r"Background rejection $1/\epsilon_B$", yscale="log", xlim=(0.0, 1.0), grid=False)
 
 
-def _draw_metric(ax, scores, names, ks, metric, ylabel, title, loc_k="lower right", loc_m="upper left", n_thr=201):
+def _draw_metric(ax, scores, names, ks, metric, ylabel, title=None, loc_k="lower right", loc_m="upper left", n_thr=201):
     for j, n in enumerate(names):
         for i, k in enumerate(ks):
             d = _get(scores, n, k)
             c = metrics_vs_score(d["y"], d["s"], d["w"], n_thr=n_thr, mode="balanced")
-            lab = rf"$\kappa_\lambda={k:g}$" if j == 0 else None
-            ax.plot(c["thr"], c[metric], color=_kcolor(k, i), ls=_ls(n, j), lw=_lw(n), label=lab)
-    ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.0, 1.03)
-    ax.set_xlabel(r"Cut on network score $P(\mathrm{HH})$")
-    ax.set_ylabel(ylabel)
-    ax.set_title(title, fontweight="bold")
-    ax.grid(alpha=0.3)
-    _legends(ax, names, loc_k, loc_m)
+            ax.plot(c["thr"], c[metric], color=_kcolor(k, i), ls=_ls(n, j), lw=_lw(n))
+    style_axis(ax, xlabel=r"Cut on network score $P(\mathrm{HH})$", ylabel=ylabel, xlim=(0.0, 1.0), ylim=(0.0, 1.03), grid=False)
 
 
 def _draw_sigma_ratio(ax, scores, names, ks):
@@ -128,38 +115,30 @@ def _draw_sigma_ratio(ax, scores, names, ks):
             d = _get(scores, n, k)
             r = ams_significance_scan(d["y"], d["s"], d["w"], balanced=True)
             col = _kcolor(k, i)
-            lab = rf"$\kappa_\lambda={k:g}$" if j == 0 else None
-            ax.plot(r["thr"], r["sigma_ratio"], color=col, ls=_ls(n, j), lw=_lw(n), label=lab)
+            ax.plot(r["thr"], r["sigma_ratio"], color=col, ls=_ls(n, j), lw=_lw(n))
             ax.plot(r["best_cut"], r["best_sigma_ratio"], "o", color=col, ms=5)
-    ax.axhline(1.0 / np.sqrt(2.0), color="gray", ls="--", lw=0.9, alpha=0.6)
-    ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.68, 1.0)
-    ax.set_xlabel(r"Threshold $t$ on $P(\mathrm{HH})$")
-    ax.set_ylabel(r"Significance ratio $\sigma_{\mathrm{ratio}}$")
-    ax.set_title(r"Significance ratio $\sigma_{\mathrm{ratio}}(t)$  (dot = optimal cut $t^*$)", fontweight="bold")
-    ax.grid(alpha=0.3)
-    _legends(ax, names, "upper left", "upper right")
+    ax.axhline(1.0 / np.sqrt(2.0), color="#666666", ls="--", lw=1.0, alpha=0.7)
+    style_axis(ax, xlabel=r"Threshold $t$ on $P(\mathrm{HH})$", ylabel=r"Significance ratio $\sigma_{\mathrm{ratio}}$", xlim=(0.0, 1.0), ylim=(0.68, 1.0), grid=False)
 
 
 # ------------------------------------------------------------------------------
-# 1) ROC / purity / efficiency / significance ratio: all κ_λ + both models
+# 1) ROC / purity / efficiency / significance ratio: all κ_λ + all architectures
 # ------------------------------------------------------------------------------
 def plot_all_kappas_models_cmp(
     scores: ScoresDict,
-    models: Sequence[str] = ("AffinePNN", "DNN_AN"),
+    models: Sequence[str] = ("AffinePNN", "DNN_AN", "SingleDNN"),
     kappas: Sequence[float] | None = None,
     save_dir: str | Path | None = None,
     show: bool = True,
 ) -> list[plt.Figure]:
-    """Creates, with ALL κ_λ in the same axis (one color per κ_λ) and both models
-    (AffinePNN solid, DNN_AN dotted):
+    """Creates, with ALL κ_λ in the same axis (one color per κ_λ) and architectures by linestyle:
 
-        roc_all_kappas_cmp.png               ROC (ε_S vs ε_B)
-        rejection_all_kappas_cmp.png         1/ε_B vs ε_S
-        purity_vs_score_all_kappas_cmp.png   purity (balanced precision) vs score cut
-        efficiency_vs_score_all_kappas_cmp.png  efficiency (recall = ε_S) vs score cut
-        significance_ratio_all_kappas_cmp.png   σ_ratio(t)
-        summary_all_kappas_cmp.png           2 x 3 grid with all of the above
+        roc_all_kappas_cmp.png
+        rejection_all_kappas_cmp.png
+        purity_vs_score_all_kappas_cmp.png
+        efficiency_vs_score_all_kappas_cmp.png
+        significance_ratio_all_kappas_cmp.png
+        summary_all_kappas_cmp.png
     """
     names = [m for m in models if m in scores]
     if not names:
@@ -176,29 +155,28 @@ def plot_all_kappas_models_cmp(
         ("rejection_all_kappas_cmp.png", lambda ax: _draw_rejection(ax, scores, names, ks)),
         (
             "purity_vs_score_all_kappas_cmp.png",
-            lambda ax: _draw_metric(ax, scores, names, ks, "precision", "Purity (balanced precision)", "Purity vs score cut",
-                                        "lower right", "upper left"),
+            lambda ax: _draw_metric(ax, scores, names, ks, "precision", "Purity (balanced precision)"),
         ),
         (
             "efficiency_vs_score_all_kappas_cmp.png",
-            lambda ax: _draw_metric(ax, scores, names, ks, "recall", r"Efficiency (recall, $\epsilon_S$)", "Efficiency vs score cut",
-                                        "lower left", "upper right"),
+            lambda ax: _draw_metric(ax, scores, names, ks, "recall", r"Efficiency (recall, $\epsilon_S$)"),
         ),
         ("significance_ratio_all_kappas_cmp.png", lambda ax: _draw_sigma_ratio(ax, scores, names, ks)),
     ]
     for fname, drawer in specs:
-        fig, ax = plt.subplots(figsize=_fs((7.2, 5.0)))
+        fig, ax = plt.subplots(figsize=_fs((7.2, 5.2)))
         drawer(ax)
-        fig.suptitle(" vs ".join(names) + "  (solid = AffinePNN, dotted = DNN_AN)", y=1.0)
+        add_cms_label(ax)
+        _legends(fig, ks, names, outside=True)
         fig.tight_layout()
         figs.append(_finalize_fig(fig, save_path=_path(fname), show=show))
 
-    fig, axes = plt.subplots(2, 3, figsize=_fs((20.0, 11.0)))
+    fig, axes = plt.subplots(2, 3, figsize=_fs((18.5, 10.5)))
     for ax, (_, drawer) in zip(axes.ravel()[: len(specs)], specs):
         drawer(ax)
     axes.ravel()[-1].axis("off")
-    fig.suptitle(" vs ".join(names) + " — all $\\kappa_\\lambda$ (solid = AffinePNN, dotted = DNN_AN)",
-                 fontweight="bold", y=1.0)
+    add_cms_label(axes[0, 0])
+    _legends(fig, ks, names, outside=True)
     fig.tight_layout()
     figs.append(_finalize_fig(fig, save_path=_path("summary_all_kappas_cmp.png"), show=show))
     return figs
@@ -229,19 +207,28 @@ def _step_with_neg(ax, bins, s, w, color, ls, lw, label, signed):
     h, _ = np.histogram(s, bins=bins, weights=w)
     err = np.sqrt(np.histogram(s, bins=bins, weights=w**2)[0])
     centers = 0.5 * (bins[:-1] + bins[1:])
-    pos = h > 0
-    ax.step(bins[:-1], np.where(pos, h, np.nan), where="post", color=color, ls=ls, lw=lw, label=label)
-    ax.errorbar(centers[pos], h[pos], yerr=np.minimum(err[pos], 0.999 * h[pos]), fmt="none",
-                ecolor=color, elinewidth=0.7, alpha=0.45)
-    if signed and np.any(h < 0):
-        ax.plot(centers[h < 0], np.abs(h[h < 0]), "x", color=color, ms=6, mew=1.4)
+    if signed:
+        ax.step(bins[:-1], h, where="post", color=color, ls=ls, lw=lw, label=label)
+        ax.errorbar(centers, h, yerr=err, fmt="none", ecolor=color, elinewidth=0.7, alpha=0.45)
+    else:
+        pos = h > 0
+        ax.step(bins[:-1], np.where(pos, h, np.nan), where="post", color=color, ls=ls, lw=lw, label=label)
+        ax.errorbar(
+            centers[pos],
+            h[pos],
+            yerr=np.minimum(err[pos], 0.999 * h[pos]),
+            fmt="none",
+            ecolor=color,
+            elinewidth=0.7,
+            alpha=0.45,
+        )
     return h
 
 
 def plot_scores_vs_events_all_kappas(
     scores: ScoresDict,
     class_labels: dict[int, str],
-    models: Sequence[str] = ("AffinePNN", "DNN_AN"),
+    models: Sequence[str] = ("AffinePNN", "DNN_AN", "SingleDNN"),
     kappas: Sequence[float] | None = None,
     modes: Sequence[str] = ("positive", "signed"),
     n_bins: int = 40,
@@ -249,14 +236,7 @@ def plot_scores_vs_events_all_kappas(
     save_dir: str | Path | None = None,
     show: bool = True,
 ) -> list[plt.Figure]:
-    """For EACH model (AffinePNN, DNN_AN) and each weight mode, ONE figure with ALL κ_λ in the same axis:
-
-        solid line  = HH signal generated at κ_λ  (one color per κ_λ)
-        dashed line = total background (DY + ttbar) evaluated with κ_λ as network input (same color)
-
-    Files: scores_vs_events_all_kappas_<model>_<mode>.png
-    ("positive" = Σ max(w,0); "signed" = Σ w with x markers for net-negative bins; "unweighted" = MC counts)
-    """
+    """For EACH model and each weight mode, ONE figure with ALL κ_λ in the same axis."""
     names = [m for m in models if m in scores]
     ks = [float(k) for k in (kappas if kappas is not None else scores[names[0]].keys())]
     bins = np.linspace(0.0, 1.0, int(n_bins) + 1)
@@ -273,24 +253,58 @@ def plot_scores_vs_events_all_kappas(
                 y = d["y"].astype(bool)
                 w = _weights_for_mode(d["w"], mode)
                 col = _kcolor(k, i)
-                hs = _step_with_neg(ax, bins, d["s"][y], w[y], col, "-", 2.0,
-                                    rf"HH signal $\kappa_\lambda={k:g}$ ($\Sigma$={w[y].sum():.3g})", mode == "signed")
-                vals.append(np.abs(hs[hs != 0]))
+                hs = _step_with_neg(
+                    ax,
+                    bins,
+                    d["s"][y],
+                    w[y],
+                    col,
+                    "-",
+                    2.2,
+                    rf"HH $\kappa_\lambda={k:g}$ ($\Sigma$={w[y].sum():.3g})",
+                    mode == "signed",
+                )
+                vals.append(hs)
                 if show_background:
-                    hb = _step_with_neg(ax, bins, d["s"][~y], w[~y], col, "--", 1.5,
-                                        rf"{bkg_name} @ $\kappa_\lambda={k:g}$ ($\Sigma$={w[~y].sum():.3g})", mode == "signed")
-                    vals.append(np.abs(hb[hb != 0]))
-            ax.set_yscale("log")
-            allv = np.concatenate(vals) if vals else np.array([1.0])
-            ax.set_ylim(max(allv.min() * 0.3, 1e-6), allv.max() * 40.0)  # headroom for the legend
-            ax.set_xlim(0.0, 1.0)
-            ax.set_xlabel(r"Network score $P(\mathrm{HH})$")
-            ax.set_ylabel(_MODE_LABEL[mode])
-            ax.grid(alpha=0.3, which="both")
+                    hb = _step_with_neg(
+                        ax,
+                        bins,
+                        d["s"][~y],
+                        w[~y],
+                        col,
+                        "--",
+                        1.7,
+                        rf"{bkg_name} @ $\kappa_\lambda={k:g}$ ($\Sigma$={w[~y].sum():.3g})",
+                        mode == "signed",
+                    )
+                    vals.append(hb)
+            if mode == "signed":
+                ax.axhline(0.0, color="#555555", ls="-", lw=1.0)
+                lt = symlog_linthresh(vals, floor=1e-2)
+                ax.set_yscale("symlog", linthresh=lt)
+                style_axis(
+                    ax,
+                    xlabel=r"Network score $P(\mathrm{HH})$",
+                    ylabel=_MODE_LABEL[mode],
+                    xlim=(0.0, 1.0),
+                    grid=True,
+                    minor_ticks=False,
+                )
+            else:
+                nz = np.concatenate([np.abs(v[v > 0]) for v in vals if np.any(v > 0)]) if vals else np.array([1.0])
+                ylim = (max(float(nz.min()) * 0.3, 1e-6), float(nz.max()) * 40.0) if nz.size else None
+                style_axis(
+                    ax,
+                    xlabel=r"Network score $P(\mathrm{HH})$",
+                    ylabel=_MODE_LABEL[mode],
+                    yscale="log",
+                    xlim=(0.0, 1.0),
+                    ylim=ylim,
+                    grid=False,
+                )
+            add_panel_tag(ax, n)
+            add_cms_label(ax)
             ax.legend(fontsize=LEGEND_MULTICOL_FS, ncol=2, loc="upper center")
-            note = "\nx = bin with net sum < 0, shown as |Σw|" if mode == "signed" else ""
-            ax.set_title(f"{n}: network score vs events, all $\\kappa_\\lambda$ (solid = signal, dashed = background){note}",
-                         fontweight="bold")
             fig.tight_layout()
             sp = None if out is None else out / f"scores_vs_events_all_kappas_{n}_{mode}.png"
             figs.append(_finalize_fig(fig, save_path=sp, show=show))

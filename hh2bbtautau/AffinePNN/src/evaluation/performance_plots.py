@@ -26,12 +26,33 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.evaluation.plotting import MODEL_COLORS, MODEL_STYLES, _finalize_fig, _fs, LEGEND_MULTICOL_FS
+from src.evaluation.plotting import _finalize_fig
 from src.evaluation.roc import auc_from_roc, prepare_non_negative_weights, unique_roc_for_interp, weighted_roc
+from src.utils.style import (
+    CLASS_COLORS,
+    KAPPA_COLORS,
+    LEGEND_MULTICOL_FS,
+    MODEL_COLORS,
+    MODEL_STYLES,
+    add_cms_label,
+    add_panel_tag,
+    figsize,
+    get_class_color,
+    get_kappa_color,
+    get_model_color,
+    get_model_linestyle,
+    get_model_linewidth,
+    get_model_style,
+    style_axis,
+    symlog_linthresh,
+)
 
 ScoresDict = dict[str, dict[float, dict[str, np.ndarray]]]
 
-KAPPA_COLORS = {0.0: "#9467bd", 1.0: "#2ca02c", 2.45: "#d62728", 5.0: "#17becf"}
+
+def _fs(size: tuple[float, float]) -> tuple[float, float]:
+    return figsize(size[0], size[1])
+
 METRIC_LABELS = {
     "precision": "Precision",
     "recall": r"Recall ($\epsilon_S$)",
@@ -39,25 +60,22 @@ METRIC_LABELS = {
     "eps_b": r"Background efficiency $\epsilon_B$",
     "accuracy": "Balanced accuracy",
 }
-METRIC_COLORS = {"precision": "#1f77b4", "recall": "#2ca02c", "f1": "#d62728"}
+METRIC_COLORS = {"precision": "#0072B2", "recall": "#009E73", "f1": "#D55E00"}
 
 
 # ------------------------------------------------------------------------------
 # Utilidades
 # ------------------------------------------------------------------------------
 def _kappa_color(k: float, i: int = 0) -> str:
-    for kk, c in KAPPA_COLORS.items():
-        if np.isclose(kk, k):
-            return c
-    return f"C{i % 10}"
+    return get_kappa_color(float(k), i)
 
 
 def _model_color(name: str, i: int = 0) -> str:
-    return MODEL_COLORS.get(name, f"C{i % 10}")
+    return get_model_color(name, i)
 
 
 def _model_style(name: str, i: int = 0) -> str:
-    return MODEL_STYLES.get(name, ["-", "--", "-.", ":"][i % 4])
+    return get_model_linestyle(name, i)
 
 
 def _ktag(k: float) -> str:
@@ -236,7 +254,7 @@ def plot_metric_vs_score_cmp(
             ax.plot(c["thr"], c[metric], color=_model_color(n, i), ls=_model_style(n, i), lw=2.0, label=lab)
             if metric == "f1":
                 ax.plot(c["best_thr"], c["best_f1"], "o", color=_model_color(n, i), ms=5)
-        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
+        add_panel_tag(ax, rf"$\kappa_\lambda = {k:g}$")
         ax.set_xlabel(r"Cut on network score $P(\mathrm{HH})$")
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.0, 1.03)
@@ -244,7 +262,6 @@ def plot_metric_vs_score_cmp(
         ax.legend(loc="best")
     axes[0, 0].set_ylabel(METRIC_LABELS.get(metric, metric))
     sfx = f" — {split_label}" if split_label else ""
-    fig.suptitle(f"{METRIC_LABELS.get(metric, metric)} vs score — {_title_models(names)}{sfx}", fontweight="bold", y=1.03)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -277,7 +294,6 @@ def plot_metric_vs_score_kappas(
     ax.set_ylim(0.0, 1.03)
     ax.grid(alpha=0.3)
     ax.legend()
-    ax.set_title(f"{model_name}: {METRIC_LABELS.get(metric, metric)} vs score (all hypotheses)", fontweight="bold")
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -307,7 +323,7 @@ def plot_prf1_vs_score(
                         label=f"{METRIC_LABELS[met].split(' (')[0]} ({short})" if len(names) > 1 else METRIC_LABELS[met].split(" (")[0])
             ax.axvline(c["best_thr"], color="gray", ls=ls, lw=0.9, alpha=0.7)
             ax.plot(c["best_thr"], c["best_f1"], "o", color=METRIC_COLORS["f1"], ms=5)
-        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
+        add_panel_tag(ax, rf"$\kappa_\lambda = {k:g}$")
         ax.set_xlabel(r"Cut on network score $P(\mathrm{HH})$")
         ax.set_xlim(0.0, 1.0)
         ax.set_ylim(0.0, 1.03)
@@ -315,7 +331,6 @@ def plot_prf1_vs_score(
     axes[0, 0].set_ylabel("Metric")
     axes[0, 0].legend(fontsize=LEGEND_MULTICOL_FS, ncol=1 if len(names) == 1 else 2, loc="lower left")
     sfx = f" — {split_label}" if split_label else ""
-    fig.suptitle(f"Precision, Recall and F1 vs score — {_title_models(names)}{sfx}", fontweight="bold", y=1.03)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -346,18 +361,15 @@ def plot_roc_kappa(
     ax[0].set_ylabel(r"Signal efficiency $\epsilon_S$")
     ax[0].set_xlim(0, 1)
     ax[0].set_ylim(0, 1.01)
-    ax[0].grid(alpha=0.3)
+    style_axis(ax[0], grid=False)
     ax[0].legend(loc="lower right")
-    ax[0].set_title(rf"ROC Curve — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
 
     ax[1].set_yscale("log")
     ax[1].set_xlabel(r"Signal efficiency $\epsilon_S$")
     ax[1].set_ylabel(r"Background rejection $1/\epsilon_B$")
     ax[1].set_xlim(0.0, 1.0)
-    ax[1].grid(alpha=0.3, which="both")
+    style_axis(ax[1], yscale="log", grid=False)
     ax[1].legend()
-    ax[1].set_title(rf"Rejection vs efficiency — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
-    fig.suptitle(_title_models(names), fontweight="bold", y=1.02)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -382,15 +394,13 @@ def plot_roc_all_kappas(
     ax[0].plot([0, 1], [0, 1], ":", color="gray", lw=1.0)
     ax[0].set_xlabel(r"Background efficiency $\epsilon_B$")
     ax[0].set_ylabel(r"Signal efficiency $\epsilon_S$")
-    ax[0].grid(alpha=0.3)
+    style_axis(ax[0], grid=False)
     ax[0].legend(loc="lower right")
-    ax[0].set_title(f"{model_name}: ROC per hypothesis of κ_λ", fontweight="bold")
     ax[1].set_yscale("log")
     ax[1].set_xlabel(r"Signal efficiency $\epsilon_S$")
     ax[1].set_ylabel(r"Background rejection $1/\epsilon_B$")
-    ax[1].grid(alpha=0.3, which="both")
+    style_axis(ax[1], yscale="log", grid=False)
     ax[1].legend()
-    ax[1].set_title(f"{model_name}: rejection vs efficiency", fontweight="bold")
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -426,52 +436,36 @@ def _draw_score_events(
         raise ValueError("weight_mode deve ser 'non_negative', 'signed' ou 'unweighted'.")
 
     bkg_classes = [c for c in class_labels if c != 2]
-    bkg_colors = {0: "#7fb3d5", 1: "#f5b041"}
     centers = 0.5 * (bins[:-1] + bins[1:])
 
     if mode_eff == "signed":
-        # Rendimento físico NLO assinado: plota |Σ w_phys| em escala log e destaca bins líquidos negativos!
-        pos_vals = []
+        # Rendimento físico NLO assinado: preserva valores positivos acima de 0 e negativos abaixo de 0 (symlog)
+        h_all = []
         for c in list(bkg_classes) + [2]:
             m = (cls == c) & (~y) if c != 2 else y
-            col = bkg_colors.get(c, "#c0392b" if c == 2 else f"C{c}")
-            cname = f"HH $\\kappa_\\lambda={kappa:g}$" if c == 2 else class_labels[c]
+            col = get_class_color(c)
+            cname = rf"HH $\kappa_\lambda={kappa:g}$" if c == 2 else class_labels[c]
             h_net = _hist(s[m], w[m], bins)
             h_err = np.sqrt(_hist(s[m], w[m] ** 2, bins))
             net_sum = float(h_net.sum())
             n_neg_bins = int((h_net < 0).sum())
+            h_all.append(h_net)
 
-            h_pos = np.where(h_net > 0, h_net, 0.0)
-            if np.any(h_pos > 0):
-                pos_vals.append(h_pos[h_pos > 0])
             lbl = f"{cname} ($\\Sigma w$={net_sum:.3g}" + (f", {n_neg_bins} bins<0)" if n_neg_bins else ")")
-            ax.stairs(np.maximum(h_pos, 1e-12), bins, color=col, lw=2.0, label=lbl)
-            pos_b = h_net > 0
-            if np.any(pos_b):
-                ax.errorbar(centers[pos_b], h_net[pos_b], yerr=h_err[pos_b], fmt="none", ecolor=col, alpha=0.55, elinewidth=1.0)
-            neg_b = h_net < 0
-            if np.any(neg_b):
-                pos_vals.append(np.abs(h_net[neg_b]))
-                ax.errorbar(
-                    centers[neg_b],
-                    np.abs(h_net[neg_b]),
-                    yerr=h_err[neg_b],
-                    fmt="v",
-                    ms=5,
-                    mfc="none",
-                    mec=col,
-                    ecolor=col,
-                    lw=1.0,
-                    label=f"{cname}: $|\\Sigma w|$ (bin NLO $< 0$)",
-                )
-        ax.set_yscale("log")
-        if pos_vals:
-            all_p = np.concatenate(pos_vals)
-            ax.set_ylim(max(float(all_p.min()) * 0.3, 1e-6), float(all_p.max()) * 30.0)
-        ax.set_xlim(0.0, 1.0)
-        ax.set_xlabel(r"Network score $P(\mathrm{HH})$")
-        ax.set_ylabel(r"Rendimento NLO assinado $|\sum w_{\mathrm{phys}}|$")
-        ax.grid(alpha=0.3, which="both")
+            ax.step(bins[:-1], h_net, where="post", color=col, lw=2.1, label=lbl)
+            ax.errorbar(centers, h_net, yerr=h_err, fmt="none", ecolor=col, alpha=0.55, elinewidth=0.9)
+
+        ax.axhline(0.0, color="#555555", ls="-", lw=1.0)
+        lt = symlog_linthresh(h_all, floor=1e-2)
+        ax.set_yscale("symlog", linthresh=lt)
+        style_axis(
+            ax,
+            xlabel=r"Network score $P(\mathrm{HH})$",
+            ylabel=r"Signed NLO yield ($\sum w_{\mathrm{phys}}$)",
+            xlim=(0.0, 1.0),
+            grid=True,
+            minor_ticks=False,
+        )
         ax.legend(loc="upper center")
         return
 
@@ -482,8 +476,15 @@ def _draw_score_events(
         m = (cls == c) & (~y)
         h = _hist(s[m], None if wts is None else wts[m], bins)
         b_tot += h.sum()
-        ax.stairs(bottom + h, bins, baseline=bottom, fill=True, color=bkg_colors.get(c, f"C{c}"), alpha=0.85,
-                  label=f"{class_labels[c]} (Σ={h.sum():.3g})")
+        ax.stairs(
+            bottom + h,
+            bins,
+            baseline=bottom,
+            fill=True,
+            color=get_class_color(c),
+            alpha=0.82,
+            label=f"{class_labels[c]} (Σ={h.sum():.3g})",
+        )
         bottom = bottom + h
     hs = _hist(s[y], None if wts is None else wts[y], bins)
     scale = 1.0
@@ -494,15 +495,18 @@ def _draw_score_events(
     lab = rf"HH $\kappa_\lambda={kappa:g}$ (Σ={hs.sum():.3g})"
     if not np.isclose(scale, 1.0):
         lab += f" ×{scale:.3g}"
-    ax.stairs(hs * scale, bins, color="#c0392b", lw=2.2, label=lab)
-    ax.set_yscale("log")
+    ax.stairs(hs * scale, bins, color=get_class_color(2), lw=2.3, label=lab)
     pos = np.r_[bottom[bottom > 0], (hs * scale)[hs > 0]]
-    if pos.size:
-        ax.set_ylim(max(pos.min() * 0.3, 1e-6), pos.max() * 30)
-    ax.set_xlim(0.0, 1.0)
-    ax.set_xlabel(r"Network score $P(\mathrm{HH})$")
-    ax.set_ylabel(r"Weighted events ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "MC events (unweighted)")
-    ax.grid(alpha=0.3, which="both")
+    ylim = (max(pos.min() * 0.3, 1e-6), pos.max() * 30) if pos.size else None
+    style_axis(
+        ax,
+        xlabel=r"Network score $P(\mathrm{HH})$",
+        ylabel=r"Weighted events ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "MC events (unweighted)",
+        yscale="log",
+        xlim=(0.0, 1.0),
+        ylim=ylim,
+        grid=False,
+    )
     ax.legend(loc="upper center")
 
 
@@ -518,15 +522,18 @@ def plot_score_events_log(
     save_path: str | Path | None = None,
     show: bool = True,
 ) -> plt.Figure:
-    """Histograma do score (eventos em escala log): fundos empilhados + sinal HH, um painel por modelo."""
+    """Histograma do score: fundos empilhados + sinal HH (ou symlog em `signed`), um painel por modelo."""
     names, _ = _resolve(scores, models, [kappa])
     bins = np.linspace(0.0, 1.0, int(n_bins) + 1)
-    fig, axes = plt.subplots(1, len(names), figsize=_fs((6.4 * len(names), 4.8)), sharey=True, squeeze=False)
+    fig, axes = plt.subplots(
+        1, len(names), figsize=_fs((6.2 * len(names), 4.8)), sharex=True, sharey=True, squeeze=False
+    )
     for i, n in enumerate(names):
         _draw_score_events(
             axes[0, i], _get(scores, n, kappa), class_labels, bins, weighted, signal_scale, kappa, weight_mode=weight_mode
         )
-        axes[0, i].set_title(rf"{n} — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
+        add_panel_tag(axes[0, i], rf"{n}  ($\kappa_\lambda = {kappa:g}$)")
+    add_cms_label(axes[0, 0])
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -552,10 +559,9 @@ def plot_score_events_log_kappas(
     for j, k in enumerate(ks):
         ax = axes.ravel()[j]
         _draw_score_events(ax, _get(scores, model_name, k), class_labels, bins, weighted, signal_scale, k, weight_mode=weight_mode)
-        ax.set_title(rf"$\kappa_\lambda = {k:g}$", fontweight="bold")
+        add_panel_tag(ax, rf"$\kappa_\lambda = {k:g}$")
     for ax in axes.ravel()[len(ks):]:
         ax.axis("off")
-    fig.suptitle(f"{model_name}: network score vs events (log)", fontweight="bold", y=1.01)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -592,7 +598,6 @@ def plot_score_events_overlay(
     ax.set_ylabel("Fraction of events ($w \\geq 0$)" if density else (r"Weighted events ($\sum w_{\mathrm{clf}}$, $w \geq 0$)" if weighted else "MC events"))
     ax.grid(alpha=0.3, which="both")
     ax.legend()
-    ax.set_title(rf"{_title_models(names)} — $\kappa_\lambda = {kappa:g}$", fontweight="bold")
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
 
@@ -632,7 +637,7 @@ def plot_confusion_matrices(
         ax.set_yticks(range(len(cl)), names_cl)
         ax.set_xlabel("Classe prevista")
         ax.set_ylabel("Classe verdadeira")
-        ax.set_title(rf"{n} — $\kappa_\lambda={kappa:g}$", fontweight="bold")
+        add_panel_tag(ax, rf"{n} ($\kappa_\lambda={kappa:g}$)")
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
     fig.tight_layout()
     return _finalize_fig(fig, save_path=save_path, show=show)
@@ -659,8 +664,8 @@ def plot_working_point_summary(
             for bb in bars:
                 ax.text(bb.get_x() + bb.get_width() / 2, bb.get_height(), f"{bb.get_height():.3g}", ha="center", va="bottom", fontsize=12)
         ax.set_xticks(x, [rf"$\kappa_\lambda={k:g}$" for k in ks])
-        ax.set_title(title, fontweight="bold")
-        ax.grid(alpha=0.3, axis="y")
+        ax.set_ylabel(title)
+        ax.grid(alpha=0.18, linewidth=0.6, axis="y")
         if col == rej_col:
             ax.set_yscale("log")
     axes[0].legend()
