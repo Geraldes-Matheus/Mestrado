@@ -1,26 +1,46 @@
-# AffinePNN para Busca de Pares de Bósons de Higgs ($HH \to b\bar{b}\tau^+\tau^-$)
+# AffinePNN: Busca de Pares de Bósons de Higgs ($HH \to b\bar{b}\tau^+\tau^-$)
 
-Projeto de pesquisa de Mestrado em Física de Altas Energias (IF-UERJ / Colaboração CMS) que implementa uma **Rede Neural Parametrizada Afim (`AffinePNN`)** para aprimorar a identificação de eventos de produção de pares de bósons de Higgs no LHC.
+Projeto de pesquisa de Mestrado em Física de Altas Energias, desenvolvido no Instituto de Física da UERJ, em colaboração com o experimento CMS.
 
 ---
 
-## Visão Geral
+## Sobre o projeto
 
-### O Problema Físico
-Medir como o bóson de Higgs interage consigo mesmo — quantificado pelo modificador de autoacoplamento trilinear $\kappa_\lambda$ — é um dos principais objetivos da física de partículas no LHC. Na produção não-ressonante de pares de Higgs ($HH \to b\bar{b}\tau^+\tau^-$ via fusão de glúons), a interferência quântica entre os diagramas de produção altera fortemente a cinemática dos eventos (como a massa invariante do sistema $HH$ e o momento transversal das partículas) conforme $\kappa_\lambda$ varia.
+Este projeto investiga o uso de redes neurais parametrizadas na busca pela produção de pares de bósons de Higgs no LHC, considerando o canal de decaimento $HH \to b\bar{b}\tau^+\tau^-$. O trabalho tem como foco a implementação de uma rede denominada `AffinePNN`, que incorpora mecanismos de condicionamento afim para lidar com diferentes valores do acoplamento trilinear do bóson de Higgs, representado por $\kappa_\lambda$.
 
-Isso cria um desafio direto para algoritmos de *Machine Learning*:
-* Uma **rede neural única não-parametrizada** precisa buscar um compromisso entre regimes cinemáticos muito diferentes, perdendo sensibilidade em cenários específicos.
-* Treinar **redes separadas para cada valor de $\kappa_\lambda$** aumenta o custo computacional e não permite interpolar suavemente para hipóteses intermediárias não vistas no treino.
+A medida desse acoplamento é importante para testar a estrutura do potencial de Higgs e estudar a interação do bóson consigo mesmo.
 
-### A Solução: `AffinePNN`
-Inspirado em **Anzalone, Diotalevi & Bonacorsi ([arXiv:2202.00424](https://arxiv.org/abs/2202.00424))**, este projeto estende a rede neural utilizada como referência na análise com camadas de **condicionamento afim**.
+## Motivação física
 
-Em vez de apenas concatenar $\kappa_\lambda$ junto às variáveis de entrada, cada camada oculta modula dinamicamente suas ativações intermediárias com fatores de escala e deslocamento aprendidos em função do parâmetro físico:
+Na produção não ressonante de pares de bósons de Higgs por fusão de glúons, a seção de choque depende diretamente do valor de $\kappa_\lambda$. A interferência entre as contribuições dos diagramas de produção faz com que as distribuições cinemáticas dos eventos mudem conforme esse parâmetro varia.
 
-$$\mathbf{z}^{(l)} = \mathbf{h}^{(l)} \odot \mathbf{s}_l(\kappa_\lambda) + \mathbf{b}_l(\kappa_\lambda)$$
+Essas diferenças aparecem em observáveis como a massa invariante do sistema de dois bósons de Higgs ($m_{HH}$) e as distribuições de momento transversal das partículas no estado final.
 
-Com um acréscimo mínimo de parâmetros, uma única rede consegue adaptar sua fronteira de decisão para diferentes regimes de $\kappa_\lambda$ e generalizar de forma contínua ao longo do espaço de parâmetros.
+Para a análise, isso representa uma dificuldade para classificadores convencionais. Uma rede treinada sem informação sobre $\kappa_\lambda$ precisa aprender a separar sinal e fundo considerando diferentes configurações cinemáticas ao mesmo tempo. Já a utilização de uma rede independente para cada hipótese exige vários treinamentos e não oferece, por si só, uma descrição do comportamento entre os pontos considerados.
+
+## Implementação da AffinePNN
+
+A implementação parte da arquitetura de rede neural parametrizada apresentada por Anzalone, Diotalevi e Bonacorsi ([arXiv:2202.00424](https://arxiv.org/abs/2202.00424)). A proposta é incorporar transformações afins às camadas ocultas, permitindo que suas ativações dependam explicitamente do valor de $\kappa_\lambda$.
+
+Em cada camada, a saída é modificada por uma operação de escala e deslocamento:
+
+$$
+\mathbf{z}^{(l)} =
+\mathbf{h}^{(l)} \odot
+\mathbf{s}_l(\kappa_\lambda)
++
+\mathbf{b}_l(\kappa_\lambda)
+$$
+
+Nessa expressão, $\mathbf{h}^{(l)}$ representa as ativações da camada, enquanto $\mathbf{s}_l$ e $\mathbf{b}_l$ são funções parametrizadas do acoplamento trilinear. O operador $\odot$ indica o produto elemento a elemento.
+
+Dessa maneira, o valor de $\kappa_\lambda$ participa do processamento interno da rede, modificando as ativações ao longo das camadas ocultas. A intenção é permitir que um mesmo modelo se adapte às diferentes distribuições cinemáticas associadas às hipóteses físicas estudadas.
+
+O trabalho investiga se esse condicionamento pode melhorar a discriminação entre eventos de sinal e fundo sem a necessidade de treinar uma rede independente para cada valor do acoplamento. Também será avaliada a capacidade do modelo de descrever hipóteses intermediárias às utilizadas durante o treinamento.
+
+## Objetivo
+
+Implementar e avaliar a arquitetura `AffinePNN` no contexto da análise $HH \to b\bar{b}\tau^+\tau^-$, comparando seu desempenho com abordagens de redes neurais não parametrizadas e estudando sua resposta à variação de $\kappa_\lambda$.
 
 ---
 
