@@ -76,7 +76,7 @@ def run_validation_diagnostics(
 
     val_sample = val_df["sample"].astype(str).to_numpy()
     val_era = val_df["era"].astype(str).to_numpy()
-    val_pool = np.char.add(np.char.add(val_sample, "|"), val_era)
+    val_pool = np.asarray(val_sample, dtype=object) + "|" + np.asarray(val_era, dtype=object)
     yv = val_df["label"].to_numpy().astype(int)
     wv = np.asarray(val_freq_w, dtype=np.float64)
     kv = val_df["kappa_eval"].to_numpy(np.float32)
@@ -247,9 +247,10 @@ def run_validation_diagnostics(
 
     # 5) Memorização nos pools mais pesados (CE treino vs CE val)
     _hdr("5) MEMORIZAÇÃO NOS POOLS MAIS PESADOS (CE treino vs val)")
-    tr_pool = np.char.add(
-        np.char.add(train_df["sample"].astype(str).to_numpy(), "|"),
-        train_df["era"].astype(str).to_numpy(),
+    tr_pool = (
+        np.asarray(train_df["sample"].astype(str).to_numpy(), dtype=object)
+        + "|"
+        + np.asarray(train_df["era"].astype(str).to_numpy(), dtype=object)
     )
     tr_k = train_df["kappa_eval"].to_numpy(np.float32)
     tr_y = train_df["label"].to_numpy().astype(int)

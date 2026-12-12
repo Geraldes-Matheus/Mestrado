@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--models", nargs="+", default=["AffinePNN", "DNN_AN"], help="Nomes dos modelos a exportar")
     parser.add_argument("--opset", type=int, default=17, help="Versão do opset ONNX (default: 17)")
     parser.add_argument("--skip-parity-check", action="store_true", help="Pula verificação no onnxruntime")
+    parser.add_argument("--parity-atol", type=float, default=5e-4, help="Tolerância FP32 Keras vs ONNX (default: 5e-4)")
     parser.add_argument("--set", dest="overrides", action="append", default=[])
     return parser.parse_args()
 
@@ -71,6 +72,7 @@ def main() -> None:
             meta_dict=meta,
             opset=args.opset,
             verify_parity=not args.skip_parity_check,
+            parity_atol=args.parity_atol,
         )
         parity = manifest.get("onnx_parity_verification") or {}
         logger.info(

@@ -149,7 +149,7 @@ def oversampling_frequency_weights(
         m = y == label
         if not m.any():
             continue
-        key = pd.Series(np.char.add(np.char.add(sample[m], "|"), era[m]))
+        key = pd.Series(np.asarray(sample[m], dtype=object) + "|" + np.asarray(era[m], dtype=object))
         prob = dict(zip(gen.bkg_keys[label], gen.bkg_probs[label]))
         counts = key.map(key.value_counts()).to_numpy(np.float64)
         w[m] = class_fraction[label] * key.map(prob).fillna(0.0).to_numpy(np.float64) / counts

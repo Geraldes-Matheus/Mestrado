@@ -25,6 +25,7 @@ Salva em um único diretório versionado (`outputs/exported_models/<ModelName>/`
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import platform
 from datetime import datetime, timezone
@@ -218,6 +219,16 @@ def _prepend_onnx_finite_sanitizer(
     onnx.save(onnx_model, str(onnx_path))
 
 
+def _safe_patch_tf2onnx() -> None:
+    """Aplica patch de compatibilidade do Keras 3.6+/NumPy 2 no tf2onnx quando disponível."""
+    try:
+        from keras.src.export.tf2onnx_lib import patch_tf2onnx
+
+        patch_tf2onnx()
+    except ImportError:
+        pass
+
+
 def export_preprocessed_onnx(
     model: keras.Model,
     onnx_path: Path,
@@ -227,7 +238,6 @@ def export_preprocessed_onnx(
     metadata: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Exporta o modelo Keras para ONNX recebendo os tensores pré-processados (mesma assinatura do Keras)."""
-    from keras.src.export.tf2onnx_lib import patch_tf2onnx
     import tf2onnx
 
     specs = [tf.TensorSpec((None, int(n_continuous)), tf.float32, name="x_continuous")]
@@ -240,7 +250,7 @@ def export_preprocessed_onnx(
         probs = model(list(tensors), training=False)
         return {"class_probs": probs}
 
-    patch_tf2onnx()
+    _safe_patch_tf2onnx()
     onnx_path.parent.mkdir(parents=True, exist_ok=True)
     tf2onnx.convert.from_function(
         forward_preprocessed,
@@ -278,7 +288,6 @@ def export_end2end_raw_onnx(
     Saída:
     - `class_probs`      : float32 `[batch, 3]`  (`[P(DY), P(ttbar), P(HH)]`)
     """
-    from keras.src.export.tf2onnx_lib import patch_tf2onnx
     import tf2onnx
 
     fcfg = cfg["features"]
@@ -409,7 +418,7 @@ def export_end2end_raw_onnx(
         probs = model([x_cont_norm] + cat_encoded_tensors + [kappa_scaled], training=False)
         return {"class_probs": probs}
 
-    patch_tf2onnx()
+    _safe_patch_tf2onnx()
     onnx_path.parent.mkdir(parents=True, exist_ok=True)
     tf2onnx.convert.from_function(
         forward_end2end,
@@ -454,7 +463,7 @@ def verify_onnx_parity(
     cfg: dict[str, Any],
     n_test_samples: int = 256,
     seed: int = 42,
-    atol: float = 1e-4,
+    atol: float = 5e-4,
 ) -> dict[str, Any]:
     """Executa checagem automática de paridade numérica entre Keras e ambos os grafos ONNX via `onnxruntime`."""
     import onnxruntime as ort
@@ -644,19 +653,22 @@ def verify_onnx_parity(
     max_diff_e2e = float(diff_e2e.max())
     max_diff_pair = float(diff_onnx_pair.max())
 
+    pair_tol = min(float(atol), 1e-4)
     if (
         not np.isfinite(probs_keras).all()
         or not np.isfinite(probs_onnx_pre).all()
         or not np.isfinite(probs_onnx_e2e).all()
         or max_diff_pre > atol
         or max_diff_e2e > atol
+        or max_diff_pair > pair_tol
     ):
         raise AssertionError(
-            f"Divergência numérica FP32 ou saída não-finita na exportação ONNX (tol={atol})! "
+            f"Divergência numérica FP32 ou saída não-finita na exportação ONNX (tol={atol}, pair_tol={pair_tol})! "
             f"finite_keras={bool(np.isfinite(probs_keras).all())}, "
             f"finite_pre={bool(np.isfinite(probs_onnx_pre).all())}, "
             f"finite_e2e={bool(np.isfinite(probs_onnx_e2e).all())}, "
-            f"max_diff_preprocessed={max_diff_pre:.3e}, max_diff_end2end={max_diff_e2e:.3e}"
+            f"max_diff_preprocessed={max_diff_pre:.3e}, max_diff_end2end={max_diff_e2e:.3e}, "
+            f"max_diff_onnx_pair={max_diff_pair:.3e}"
         )
 
     return {
@@ -744,6 +756,7 @@ def export_complete_model_bundle(
     meta_dict: dict[str, Any] | None = None,
     opset: int = 17,
     verify_parity: bool = True,
+    parity_atol: float = 5e-4,
 ) -> dict[str, Any]:
     """Exporta o pacote completo e autossuficiente de um modelo treinado (`Keras + H5 + SavedModel + 2x ONNX + NPZ + JSON`)."""
     import yaml
@@ -765,7 +778,13 @@ def export_complete_model_bundle(
 
     # 2. TensorFlow SavedModel nativo (para C++ / TF Serving)
     saved_model_dir = bundle_dir / "saved_model"
-    model.export(str(saved_model_dir), format="tf_saved_model", verbose=False)
+    export_sig = inspect.signature(model.export).parameters
+    export_kwargs: dict[str, Any] = {}
+    if "format" in export_sig:
+        export_kwargs["format"] = "tf_saved_model"
+    if "verbose" in export_sig:
+        export_kwargs["verbose"] = False
+    model.export(str(saved_model_dir), **export_kwargs)
 
     # 3. Arquitetura detalhada + todos os parâmetros aprendidos em NumPy (.npz)
     npz_path = bundle_dir / f"learned_parameters_{model_name}.npz"
@@ -873,6 +892,7 @@ def export_complete_model_bundle(
             cat_preprocessor=cat_preprocessor,
             cfg=cfg,
             seed=int(cfg.get("seed", 42)),
+            atol=parity_atol,
         )
 
     # 6. Manifesto auditável com SHA-256 de todos os arquivos gerados

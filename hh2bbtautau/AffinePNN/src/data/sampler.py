@@ -108,7 +108,8 @@ class QuotaBatchGenerator(keras.utils.Sequence):
             idx_m = np.where(keep & (self.y == label))[0]
             pools: dict[str, np.ndarray] = {}
             weights: dict[str, float] = {}
-            for key, pos in _group_positions(np.char.add(np.char.add(sample[idx_m], "|"), era[idx_m])).items():
+            pool_keys = np.asarray(sample[idx_m], dtype=object) + "|" + np.asarray(era[idx_m], dtype=object)
+            for key, pos in _group_positions(pool_keys).items():
                 pools[key] = idx_m[pos]
                 weights[key] = aggregate_weight(w[idx_m[pos]], quota_mode)
             self.bkg_pools[label], self.bkg_weights[label] = pools, weights
