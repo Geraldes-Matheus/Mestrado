@@ -1,0 +1,27 @@
+# ==============================================================================
+# CERN HTCondor Submit File — Agregacao Final K-Fold (CPU-only, sem GPU)
+# Verifica os 5 folds obrigatoriamente (--require-all-folds) e consolida OOF + media/std.
+# Executado automaticamente pelo DAGMan (kfold_single_dnns.dag) apos os 5 folds.
+# ==============================================================================
+
+PROJECT_DIR   = $ENV(PWD)
+EOS_BASE      = /eos/user/m/mgeralde/SWAN_projects/Mestrado/hh2bbtautau/AffinePNN_v2/outputs
+EOS_OUTPUTS   = $(EOS_BASE)/kfold_single_dnns
+
+executable    = $(PROJECT_DIR)/condor/run_job.sh
+arguments     = --no-gpu $(PROJECT_DIR) scripts/train.py --config configs/default.yaml --aggregate-only --require-all-folds --n-folds 5 --output-dir $(EOS_OUTPUTS)
+
+output        = $(PROJECT_DIR)/outputs/logs/condor_aggregate_kfold.$(ClusterId).$(ProcId).out
+error         = $(PROJECT_DIR)/outputs/logs/condor_aggregate_kfold.$(ClusterId).$(ProcId).err
+log           = $(PROJECT_DIR)/outputs/logs/condor_aggregate_kfold.$(ClusterId).log
+
+request_gpus   = 0
+request_cpus   = 4
+request_memory = 32GB
+
++JobFlavour    = "workday"
+getenv         = False
++SendCredential = True
+environment    = "CONDOR_CLUSTER_ID=$(ClusterId) CONDOR_PROC_ID=$(ProcId)"
+
+queue 1

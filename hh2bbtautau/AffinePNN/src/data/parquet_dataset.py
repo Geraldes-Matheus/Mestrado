@@ -62,6 +62,7 @@ def load_all_parquets(
     chunk_size: int = 200_000,
     seed: int = 42,
     verbose: bool = True,
+    strict_files: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Carrega todos os `{era}_{group}.parquet` e aplica a reescala física `w_phys = w * (n_total / n_lidos)`."""
     pdir = Path(parquet_dir)
@@ -71,12 +72,22 @@ def load_all_parquets(
             "Verifique o caminho no EOS/local ou gere dados sintéticos com `scripts/generate_synthetic_data.py`."
         )
 
+    eras_list = [str(e) for e in eras]
+    groups_list = [str(g) for g in groups]
+    expected_paths = [pdir / f"{era}_{group}.parquet" for era in eras_list for group in groups_list]
+    missing_files = [p.name for p in expected_paths if not p.exists()]
+    if missing_files and strict_files:
+        raise FileNotFoundError(
+            f"Arquivos Parquet obrigatórios ausentes em {pdir} ({len(missing_files)}/{len(expected_paths)}): "
+            f"{missing_files}"
+        )
+
     kappa_map = kappa_map or {}
     frames: list[pd.DataFrame] = []
     file_rows: list[dict] = []
 
-    for era in eras:
-        for group in groups:
+    for era in eras_list:
+        for group in groups_list:
             path = pdir / f"{era}_{group}.parquet"
             if not path.exists():
                 if verbose:
@@ -90,6 +101,8 @@ def load_all_parquets(
                 seed=seed,
             )
             if len(d) == 0:
+                if strict_files:
+                    raise RuntimeError(f"Arquivo Parquet vazio encontrado: {path}")
                 continue
             factor = float(n_total) / float(len(d))
             d["w_phys"] = d[weight_col].to_numpy(np.float64) * factor

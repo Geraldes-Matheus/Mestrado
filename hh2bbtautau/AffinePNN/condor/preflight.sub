@@ -1,0 +1,30 @@
+# ==============================================================================
+# CERN HTCondor Submit File — Preflight Check no Worker Node (GPU >= 15 GB)
+# Submeter da raiz do projeto no lxplus:
+#   mkdir -p outputs/logs
+#   condor_submit condor/preflight.sub
+# ==============================================================================
+
+PROJECT_DIR   = $ENV(PWD)
+EOS_PARQUETS  = /eos/user/m/mgeralde/Analysis_hh2bbtautau/PNN/processed_data/parquet
+EOS_BASE      = /eos/user/m/mgeralde/SWAN_projects/Mestrado/hh2bbtautau/AffinePNN_v2/outputs
+EOS_OUTPUTS   = $(EOS_BASE)/preflight
+
+executable    = $(PROJECT_DIR)/condor/run_job.sh
+arguments     = $(PROJECT_DIR) condor/preflight.py --config configs/default.yaml --parquet-dir $(EOS_PARQUETS) --output-dir $(EOS_OUTPUTS) --min-vram-gb 15
+
+output        = $(PROJECT_DIR)/outputs/logs/condor_preflight.$(ClusterId).$(ProcId).out
+error         = $(PROJECT_DIR)/outputs/logs/condor_preflight.$(ClusterId).$(ProcId).err
+log           = $(PROJECT_DIR)/outputs/logs/condor_preflight.$(ClusterId).log
+
+request_gpus        = 1
+gpus_minimum_memory = 15GB
+request_cpus        = 4
+request_memory      = 32GB
+
++JobFlavour    = "espresso"
+getenv         = False
++SendCredential = True
+environment    = "CONDOR_CLUSTER_ID=$(ClusterId) CONDOR_PROC_ID=$(ProcId)"
+
+queue 1

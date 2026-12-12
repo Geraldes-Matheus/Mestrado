@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import gc
 import json
 import os
 import re
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +140,7 @@ def aggregate_kfold_results(
     cfg: dict[str, Any],
     n_folds: int | None = None,
     verbose: bool = True,
+    require_all_folds: bool = False,
 ) -> dict[str, Any]:
     """Agrega métricas por fold (média ± std) e executa avaliação OOF combinada em `cv_root/cv_summary/`."""
     cv_dir = Path(cv_root)
@@ -251,7 +254,35 @@ def aggregate_kfold_results(
 
     fold_sets = {m_name: tuple(idx for idx, _ in files) for m_name, files in oof_files_by_model.items()}
     if len(set(fold_sets.values())) > 1:
-        print(f"[AVISO] Modelos com conjuntos diferentes de folds concluídos no OOF: {fold_sets}")
+        msg = f"Modelos com conjuntos diferentes de folds concluídos no OOF: {fold_sets}"
+        if require_all_folds:
+            raise RuntimeError(msg)
+        print(f"[AVISO] {msg}")
+
+    if require_all_folds:
+        expected_set = set(range(expected_n_folds))
+        if expected_n_folds <= 0:
+            raise RuntimeError("Nenhum fold esperado encontrado para agregação.")
+        missing_folds = sorted(expected_set - set(completed_folds))
+        if missing_folds:
+            raise RuntimeError(
+                f"Agregação bloqueada: folds ausentes/incompletos ({missing_folds}). "
+                f"Concluídos: {sorted(completed_folds)} / esperados: {sorted(expected_set)}."
+            )
+        for f_idx in sorted(expected_set):
+            ckpt_dir = cv_dir / f"fold_{f_idx}" / "checkpoints"
+            if not (ckpt_dir / "normalization_train_only.csv").exists():
+                raise RuntimeError(f"Fold {f_idx} incompleto: ausente {ckpt_dir / 'normalization_train_only.csv'}")
+            if not (ckpt_dir / "config_encoders.json").exists():
+                raise RuntimeError(f"Fold {f_idx} incompleto: ausente {ckpt_dir / 'config_encoders.json'}")
+            if not list(ckpt_dir.glob("model_*.keras")):
+                raise RuntimeError(f"Fold {f_idx} incompleto: nenhum checkpoint model_*.keras em {ckpt_dir}")
+        for m_name, idx_set in fold_sets.items():
+            m_missing = sorted(expected_set - set(idx_set))
+            if m_missing:
+                raise RuntimeError(
+                    f"Agregação bloqueada: modelo '{m_name}' sem predições OOF para os folds {m_missing}."
+                )
 
     oof_scores: dict[str, dict[float, dict[str, np.ndarray]]] = {}
     for m_name, idx_and_files in oof_files_by_model.items():
@@ -277,6 +308,18 @@ def aggregate_kfold_results(
             metrics_dir=summary_dir,
             verbose=verbose,
         )
+
+    _atomic_write_json(
+        summary_dir / "aggregation_manifest.json",
+        {
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+            "expected_n_folds": expected_n_folds,
+            "completed_folds": sorted(completed_folds),
+            "models": sorted(oof_scores.keys()),
+            "require_all_folds": bool(require_all_folds),
+            "ref_meta": ref_meta,
+        },
+    )
 
     return {
         "folds_df": folds_df,
@@ -304,6 +347,7 @@ def run_kfold_training(
     skip_eval: bool = False,
     should_export: bool = True,
     run_aggregate: bool = True,
+    require_all_folds: bool = False,
     logger: Any = None,
 ) -> dict[str, Any]:
     """Executa treinamento com Validação Cruzada K-Fold rotativa 3/1/1 (60% treino / 20% val / 20% teste OOF)."""
@@ -350,6 +394,9 @@ def run_kfold_training(
                 "seed": int(cfg["seed"]),
                 "n_events": n_events_total,
                 "scheme": cv_cfg.get("scheme", "cms_3_1_1"),
+                "hostname": socket.gethostname(),
+                "condor_cluster_id": os.environ.get("CONDOR_CLUSTER_ID", "local"),
+                "condor_proc_id": os.environ.get("CONDOR_PROC_ID", "0"),
             },
         )
 
@@ -364,6 +411,8 @@ def run_kfold_training(
             quality_report=quality_report,
             verbose=True,
         )
+        if not file_info.empty:
+            _atomic_write_csv(fold_paths.metrics / "parquet_files_used.csv", file_info)
 
         if not checked_fv:
             check_four_vectors(
@@ -515,4 +564,10 @@ def run_kfold_training(
     if not run_aggregate:
         return {"cv_root": cv_root, "folds_ran": folds, "aggregated": False}
 
-    return aggregate_kfold_results(cv_root=cv_root, cfg=cfg, n_folds=n_folds, verbose=True)
+    return aggregate_kfold_results(
+        cv_root=cv_root,
+        cfg=cfg,
+        n_folds=n_folds,
+        verbose=True,
+        require_all_folds=require_all_folds,
+    )

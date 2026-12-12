@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import socket
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -66,6 +68,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fold", type=int, nargs="+", default=None, help="Executa apenas os folds especificados (ex: --fold 0)")
     parser.add_argument("--no-aggregate", action="store_true", help="No modo --kfold, não agrega ao final (útil em jobs paralelos)")
     parser.add_argument("--aggregate-only", action="store_true", help="Apenas agrega os folds concluídos em outputs/cv/ sem treinar")
+    parser.add_argument("--require-all-folds", action="store_true", help="Falha a agregação se algum fold estiver ausente/incompleto")
     parser.add_argument("--set", dest="overrides", action="append", default=[], help="Overrides chave.subchave=valor")
     return parser.parse_args()
 
@@ -110,11 +113,19 @@ def main() -> None:
             cfg=cfg,
             n_folds=cfg.get("cross_validation", {}).get("n_folds"),
             verbose=True,
+            require_all_folds=args.require_all_folds,
         )
         logger.info("Agregação K-Fold concluída.")
         return
 
-    logger.info("Iniciando pipeline de treino | seed=%d | GPUs=%s", cfg["seed"], gpus or "CPU")
+    logger.info(
+        "Iniciando pipeline de treino | seed=%d | GPUs=%s | host=%s | condor=%s.%s",
+        cfg["seed"],
+        gpus or "CPU",
+        socket.gethostname(),
+        os.environ.get("CONDOR_CLUSTER_ID", "local"),
+        os.environ.get("CONDOR_PROC_ID", "0"),
+    )
 
     if args.synthetic:
         from src.data.synthetic import generate_synthetic_parquets
@@ -155,6 +166,7 @@ def main() -> None:
             skip_eval=args.skip_eval,
             should_export=should_export,
             run_aggregate=not args.no_aggregate,
+            require_all_folds=args.require_all_folds,
             logger=logger,
         )
         logger.info("Validação Cruzada K-Fold concluída. Artefatos em: %s", out_paths.root / "cv")

@@ -1,0 +1,25 @@
+# ==============================================================================
+# CERN HTCondor DAGMan — Workflow 5-Fold CV + SingleDNNs + Agregacao Final
+# Submeter da raiz do projeto no lxplus:
+#   mkdir -p outputs/logs
+#   condor_submit_dag condor/kfold_single_dnns.dag
+# ==============================================================================
+
+JOB FOLD_0 condor/train_kfold_fold_node.sub
+VARS FOLD_0 FOLD_ID="0"
+
+JOB FOLD_1 condor/train_kfold_fold_node.sub
+VARS FOLD_1 FOLD_ID="1"
+
+JOB FOLD_2 condor/train_kfold_fold_node.sub
+VARS FOLD_2 FOLD_ID="2"
+
+JOB FOLD_3 condor/train_kfold_fold_node.sub
+VARS FOLD_3 FOLD_ID="3"
+
+JOB FOLD_4 condor/train_kfold_fold_node.sub
+VARS FOLD_4 FOLD_ID="4"
+
+JOB AGGREGATE condor/aggregate_kfold.sub
+
+PARENT FOLD_0 FOLD_1 FOLD_2 FOLD_3 FOLD_4 CHILD AGGREGATE
