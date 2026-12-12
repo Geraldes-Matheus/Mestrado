@@ -4,7 +4,7 @@
 #   condor_submit condor/train_kfold_fold_node.sub FOLD_ID=2
 # ==============================================================================
 
-PROJECT_DIR   = $ENV(PWD)
+PROJECT_DIR   = /afs/cern.ch/user/m/mgeralde/Mestrado/hh2bbtautau/AffinePNN
 EOS_PARQUETS  = /eos/user/m/mgeralde/Analysis_hh2bbtautau/PNN/processed_data/parquet
 EOS_BASE      = /eos/user/m/mgeralde/SWAN_projects/Mestrado/hh2bbtautau/AffinePNN_v2/outputs
 EOS_OUTPUTS   = $(EOS_BASE)/kfold_single_dnns_run_20261212
@@ -21,7 +21,7 @@ gpus_minimum_memory = 15GB
 request_cpus        = 4
 request_memory      = 32GB
 
-+JobFlavour    = "tomorrow"
++JobFlavour    = "testmatch"
 getenv         = False
 +SendCredential = True
 environment    = "CONDOR_CLUSTER_ID=$(ClusterId) CONDOR_PROC_ID=$(ProcId)"

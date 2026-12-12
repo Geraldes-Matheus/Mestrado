@@ -22,7 +22,7 @@ gpus_minimum_memory = 15GB
 request_cpus        = 4
 request_memory      = 32GB
 
-+JobFlavour    = "tomorrow"
++JobFlavour    = "testmatch"
 getenv         = False
 +SendCredential = True
 environment    = "CONDOR_CLUSTER_ID=$(ClusterId) CONDOR_PROC_ID=$(ProcId)"
