@@ -1,0 +1,31 @@
+# ==============================================================================
+# K-Fold smoke test: one real-data fold, six models, reduced training
+# ==============================================================================
+
+PROJECT_DIR  = $ENV(PWD)
+
+EOS_PARQUETS = /eos/user/m/mgeralde/Analysis_hh2bbtautau/PNN/processed_data/parquet
+EOS_BASE     = /eos/user/m/mgeralde/SWAN_projects/Mestrado/hh2bbtautau/AffinePNN_v2/outputs
+EOS_OUTPUTS  = $(EOS_BASE)/kfold_smoke_20261212
+
+executable = $(PROJECT_DIR)/condor/run_job.sh
+
+arguments = $(PROJECT_DIR) scripts/train.py --config configs/default.yaml --models affine dnn_an --single-kappa-dnns --kfold --n-folds 5 --fold 0 --no-aggregate --skip-export --parquet-dir $(EOS_PARQUETS) --output-dir $(EOS_OUTPUTS) --epochs 1 --steps-per-epoch 50 --set evaluation.n_boot=0
+
+output = $(PROJECT_DIR)/outputs/logs/condor_kfold_smoke.$(ClusterId).$(ProcId).out
+error  = $(PROJECT_DIR)/outputs/logs/condor_kfold_smoke.$(ClusterId).$(ProcId).err
+log    = $(PROJECT_DIR)/outputs/logs/condor_kfold_smoke.$(ClusterId).log
+
+request_gpus        = 1
+gpus_minimum_memory = 15GB
+request_cpus        = 4
+request_memory      = 32GB
+
++JobFlavour = "tomorrow"
+
+getenv = False
++SendCredential = True
+
+environment = "CONDOR_CLUSTER_ID=$(ClusterId) CONDOR_PROC_ID=$(ProcId)"
+
+queue 1

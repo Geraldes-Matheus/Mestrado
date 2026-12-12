@@ -8,10 +8,10 @@
 PROJECT_DIR   = $ENV(PWD)
 EOS_PARQUETS  = /eos/user/m/mgeralde/Analysis_hh2bbtautau/PNN/processed_data/parquet
 EOS_BASE      = /eos/user/m/mgeralde/SWAN_projects/Mestrado/hh2bbtautau/AffinePNN_v2/outputs
-EOS_OUTPUTS   = $(EOS_BASE)/kfold_single_dnns
+EOS_OUTPUTS   = $(EOS_BASE)/kfold_single_dnns_run_20261212
 
 executable    = $(PROJECT_DIR)/condor/run_job.sh
-arguments     = $(PROJECT_DIR) scripts/train.py --config configs/default.yaml --models affine dnn_an --single-kappa-dnns --kfold --n-folds 5 --fold $(FOLD_ID) --no-aggregate --parquet-dir $(EOS_PARQUETS) --output-dir $(EOS_OUTPUTS)
+arguments     = $(PROJECT_DIR) scripts/train.py --config configs/default.yaml --models affine dnn_an --single-kappa-dnns --kfold --n-folds 5 --fold $(FOLD_ID) --no-aggregate --skip-export --parquet-dir $(EOS_PARQUETS) --output-dir $(EOS_OUTPUTS)
 
 output        = $(PROJECT_DIR)/outputs/logs/condor_kfold_fold$(FOLD_ID).$(ClusterId).$(ProcId).out
 error         = $(PROJECT_DIR)/outputs/logs/condor_kfold_fold$(FOLD_ID).$(ClusterId).$(ProcId).err

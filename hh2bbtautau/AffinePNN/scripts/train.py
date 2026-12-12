@@ -108,12 +108,14 @@ def main() -> None:
 
     if args.aggregate_only:
         logger.info("Modo --aggregate-only: agregando resultados K-Fold em %s", out_paths.root / "cv")
+        cfg, expected_model_keys = expand_single_kappa_models(cfg, model_keys=args.models)
         aggregate_kfold_results(
             cv_root=out_paths.root / "cv",
             cfg=cfg,
             n_folds=cfg.get("cross_validation", {}).get("n_folds"),
             verbose=True,
             require_all_folds=args.require_all_folds,
+            expected_model_keys=expected_model_keys,
         )
         logger.info("Agregação K-Fold concluída.")
         return

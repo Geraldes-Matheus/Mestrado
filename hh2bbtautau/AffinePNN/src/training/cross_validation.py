@@ -135,17 +135,184 @@ def _merge_binary_metrics_csv(metrics_dir: Path, df_new: pd.DataFrame, model_col
     _atomic_write_csv(combined_path, df_merged)
 
 
+def _resolve_expected_models_and_kappas(
+    cfg: dict[str, Any],
+    expected_model_keys: list[str] | None,
+) -> tuple[list[str], list[str], list[float]]:
+    """Resolve nomes esperados de checkpoints, modelos avaliados/OOF e valores de κ_λ."""
+    from src.training.train import expand_single_kappa_models
+
+    cfg_exp, resolved_keys = expand_single_kappa_models(cfg, model_keys=expected_model_keys)
+    single_prefix = cfg_exp.get("training", {}).get("single_kappa_name_prefix", "SingleDNN")
+    single_ind_re = re.compile(rf"^{re.escape(single_prefix)}_kl")
+
+    expected_ckpt_models: list[str] = []
+    expected_eval_models: list[str] = []
+    for m_key in resolved_keys:
+        m_name = str(cfg_exp["models"][m_key].get("name", m_key))
+        if m_name not in expected_ckpt_models:
+            expected_ckpt_models.append(m_name)
+        eval_name = single_prefix if single_ind_re.match(m_name) else m_name
+        if eval_name not in expected_eval_models:
+            expected_eval_models.append(eval_name)
+
+    phys = cfg_exp.get("physics", {})
+    if "kappa_grid" in phys and phys["kappa_grid"]:
+        expected_kappas = sorted(float(k) for k in phys["kappa_grid"])
+    elif "kappa_map" in phys and phys["kappa_map"]:
+        expected_kappas = sorted(float(k) for k in phys["kappa_map"].values())
+    else:
+        expected_kappas = [0.0, 1.0, 2.45, 5.0]
+
+    return expected_ckpt_models, expected_eval_models, expected_kappas
+
+
+def _validate_kfold_artifacts_strict(
+    cv_dir: Path,
+    cfg: dict[str, Any],
+    expected_n_folds: int,
+    ref_meta: dict[str, Any] | None,
+    expected_model_keys: list[str] | None = None,
+) -> None:
+    """Valida rigorosamente todos os artefatos dos folds antes de gravar qualquer saída agregada."""
+    if expected_n_folds <= 0:
+        raise RuntimeError("Nenhum fold esperado encontrado para agregação.")
+
+    expected_ckpt_models, expected_eval_models, expected_kappas = _resolve_expected_models_and_kappas(
+        cfg=cfg,
+        expected_model_keys=expected_model_keys,
+    )
+    single_prefix = cfg.get("training", {}).get("single_kappa_name_prefix", "SingleDNN")
+    single_ind_re = re.compile(rf"^{re.escape(single_prefix)}_kl")
+    required_oof_fields = ("y", "s", "w", "cls", "pred_cls", "fold", "idx")
+
+    baseline_meta_sig: tuple[Any, Any, Any] | None = (
+        (ref_meta.get("n_folds"), ref_meta.get("seed"), ref_meta.get("n_events"))
+        if ref_meta is not None
+        else None
+    )
+
+    for f_idx in range(expected_n_folds):
+        fdir = cv_dir / f"fold_{f_idx}"
+        if not fdir.is_dir():
+            raise RuntimeError(f"Agregação bloqueada: diretório ausente {fdir}")
+
+        cv_meta_f = fdir / "cv_meta.json"
+        if not cv_meta_f.exists():
+            raise RuntimeError(f"Fold {f_idx} incompleto: ausente {cv_meta_f}")
+        with open(cv_meta_f, "r", encoding="utf-8") as f:
+            mf = json.load(f)
+        if int(mf.get("fold_idx", -1)) != f_idx:
+            raise RuntimeError(f"Fold {f_idx} inconsistente: cv_meta.json tem fold_idx={mf.get('fold_idx')}.")
+        if int(mf.get("n_folds", -1)) != expected_n_folds:
+            raise RuntimeError(
+                f"Fold {f_idx} inconsistente: cv_meta.json tem n_folds={mf.get('n_folds')} != {expected_n_folds}."
+            )
+        sig = (mf.get("n_folds"), mf.get("seed"), mf.get("n_events"))
+        if baseline_meta_sig is None:
+            baseline_meta_sig = sig
+        elif sig != baseline_meta_sig:
+            raise RuntimeError(
+                f"Fold {f_idx} incompatível com os demais/meta de referência: {sig} != {baseline_meta_sig}."
+            )
+
+        ckpt_dir = fdir / "checkpoints"
+        if not (ckpt_dir / "normalization_train_only.csv").exists():
+            raise RuntimeError(f"Fold {f_idx} incompleto: ausente {ckpt_dir / 'normalization_train_only.csv'}")
+        if not (ckpt_dir / "config_encoders.json").exists():
+            raise RuntimeError(f"Fold {f_idx} incompleto: ausente {ckpt_dir / 'config_encoders.json'}")
+
+        for m_name in expected_ckpt_models:
+            for req_file in (
+                ckpt_dir / f"model_{m_name}.keras",
+                ckpt_dir / f"history_{m_name}.json",
+                ckpt_dir / f"meta_{m_name}.json",
+            ):
+                if not req_file.exists():
+                    raise RuntimeError(f"Fold {f_idx} incompleto: ausente {req_file}")
+
+        mdir = fdir / "metrics"
+        per_model_csvs = sorted(mdir.glob("binary_metrics_test_*.csv")) if mdir.exists() else []
+        if per_model_csvs:
+            df_f = pd.concat([pd.read_csv(p) for p in per_model_csvs], ignore_index=True)
+        elif (mdir / "binary_metrics_test.csv").exists():
+            df_f = pd.read_csv(mdir / "binary_metrics_test.csv")
+        else:
+            raise RuntimeError(f"Fold {f_idx} incompleto: ausente métricas de teste em {mdir}")
+
+        if df_f.empty:
+            raise RuntimeError(f"Fold {f_idx} incompleto: tabela de métricas vazia em {mdir}")
+        mcol = "modelo" if "modelo" in df_f.columns else ("model" if "model" in df_f.columns else None)
+        if mcol is None or "kappa" not in df_f.columns:
+            raise RuntimeError(f"Fold {f_idx} inválido: colunas esperadas de modelo/kappa ausentes em {mdir}")
+        if (df_f[mcol].astype(str) == single_prefix).any():
+            df_f = df_f[~df_f[mcol].astype(str).str.match(single_ind_re)]
+        present_metric_models = set(df_f[mcol].astype(str).unique())
+        missing_metric_models = [m for m in expected_eval_models if m not in present_metric_models]
+        if missing_metric_models:
+            raise RuntimeError(
+                f"Fold {f_idx} incompleto: modelos ausentes nas métricas {missing_metric_models} "
+                f"(presentes: {sorted(present_metric_models)})."
+            )
+        for m_name in expected_eval_models:
+            sub_k = df_f.loc[df_f[mcol].astype(str) == m_name, "kappa"].to_numpy(dtype=np.float64)
+            missing_k = [k for k in expected_kappas if not np.any(np.isclose(sub_k, k, atol=1e-6))]
+            if missing_k:
+                raise RuntimeError(
+                    f"Fold {f_idx} incompleto: κ_λ ausentes em métricas de '{m_name}': {missing_k}."
+                )
+
+        pred_dir = fdir / "predictions"
+        ref_idx_by_kappa: dict[float, np.ndarray] = {}
+        for m_name in expected_eval_models:
+            npz_path = pred_dir / f"oof_scores_{m_name}.npz"
+            if not npz_path.exists():
+                raise RuntimeError(f"Fold {f_idx} incompleto: arquivo OOF ausente {npz_path}")
+            with np.load(npz_path, allow_pickle=False) as npz:
+                if "kappas" not in npz.files:
+                    raise RuntimeError(f"Arquivo OOF inválido (sem 'kappas'): {npz_path}")
+                file_kappas = [float(k) for k in npz["kappas"]]
+                for k in expected_kappas:
+                    matched = [fk for fk in file_kappas if np.isclose(fk, k, atol=1e-6)]
+                    if not matched:
+                        raise RuntimeError(
+                            f"Fold {f_idx} incompleto: κ_λ={k} ausente em {npz_path} (presentes: {file_kappas})."
+                        )
+                    tag = kappa_tag(matched[0])
+                    for field in required_oof_fields:
+                        key = f"k{tag}__{field}"
+                        if key not in npz.files:
+                            raise RuntimeError(f"Arquivo OOF incompleto ({npz_path}): campo ausente '{key}'.")
+                    idx_arr = npz[f"k{tag}__idx"]
+                    fold_arr = npz[f"k{tag}__fold"]
+                    if len(idx_arr) == 0 or len(idx_arr) != len(fold_arr):
+                        raise RuntimeError(f"Arquivo OOF inválido ({npz_path}, κ={k}): tamanhos incompatíveis.")
+                    if not np.all(fold_arr == f_idx):
+                        raise RuntimeError(
+                            f"Arquivo OOF inconsistente ({npz_path}, κ={k}): campo 'fold' difere de {f_idx}."
+                        )
+                    if len(np.unique(idx_arr)) != len(idx_arr):
+                        raise RuntimeError(
+                            f"Arquivo OOF inválido ({npz_path}, κ={k}): índices 'idx' duplicados no fold {f_idx}."
+                        )
+                    if k not in ref_idx_by_kappa:
+                        ref_idx_by_kappa[k] = np.array(idx_arr, copy=True)
+                    elif not np.array_equal(ref_idx_by_kappa[k], idx_arr):
+                        raise RuntimeError(
+                            f"Fold {f_idx} inconsistente (κ={k}): 'idx' de '{m_name}' difere dos demais modelos OOF."
+                        )
+
+
 def aggregate_kfold_results(
     cv_root: str | Path,
     cfg: dict[str, Any],
     n_folds: int | None = None,
     verbose: bool = True,
     require_all_folds: bool = False,
+    expected_model_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """Agrega métricas por fold (média ± std) e executa avaliação OOF combinada em `cv_root/cv_summary/`."""
     cv_dir = Path(cv_root)
-    summary_dir = cv_dir / "cv_summary"
-    summary_dir.mkdir(parents=True, exist_ok=True)
 
     meta_path = cv_dir / "fold_assignments_meta.json"
     ref_meta: dict[str, Any] | None = None
@@ -166,6 +333,18 @@ def aggregate_kfold_results(
         if n_folds is not None
         else (int(ref_meta["n_folds"]) if ref_meta and "n_folds" in ref_meta else len(fold_dirs))
     )
+
+    if require_all_folds:
+        _validate_kfold_artifacts_strict(
+            cv_dir=cv_dir,
+            cfg=cfg,
+            expected_n_folds=expected_n_folds,
+            ref_meta=ref_meta,
+            expected_model_keys=expected_model_keys,
+        )
+
+    summary_dir = cv_dir / "cv_summary"
+    summary_dir.mkdir(parents=True, exist_ok=True)
 
     single_prefix = cfg.get("training", {}).get("single_kappa_name_prefix", "SingleDNN")
     single_ind_re = re.compile(rf"^{re.escape(single_prefix)}_kl")
@@ -365,6 +544,23 @@ def run_kfold_training(
     fold_ids = assign_stratified_kfold_ids(df_all, n_folds=n_folds, seed=cfg["seed"], verbose=True)
     n_events_total = int(len(df_all))
 
+    # Diagnóstico de distribuição dos pools de amostragem (sample, era) entre os folds
+    if "sample" in df_all.columns and "era" in df_all.columns:
+        pool_counts = pd.crosstab(
+            [
+                df_all["sample"].astype(str),
+                df_all["era"].astype(str),
+            ],
+            pd.Series(fold_ids, name="fold"),
+        )
+        pool_fractions = pool_counts.div(pool_counts.sum(axis=1), axis=0)
+        max_deviation = (pool_fractions - 1.0 / n_folds).abs().max(axis=1)
+        print("\nSampling-pool distribution across folds:")
+        print("Minimum events per sample-era pool:", int(pool_counts.sum(axis=1).min()))
+        print("Maximum deviation from expected fold fraction:", float(max_deviation.max()))
+        print("\nPools with largest deviations:")
+        print(max_deviation.sort_values(ascending=False).head(15).to_string())
+
     cv_root = out_paths.root / "cv"
     cv_root.mkdir(parents=True, exist_ok=True)
     meta_file = cv_root / "fold_assignments_meta.json"
@@ -411,6 +607,11 @@ def run_kfold_training(
             quality_report=quality_report,
             verbose=True,
         )
+        # Each Condor worker processes exactly one fold.
+        # Release the original full DataFrame after the fold data is prepared.
+        if len(folds) == 1:
+            del df_all, fold_ids
+            gc.collect()
         if not file_info.empty:
             _atomic_write_csv(fold_paths.metrics / "parquet_files_used.csv", file_info)
 
@@ -558,7 +759,10 @@ def run_kfold_training(
         except Exception:
             pass
 
-    del df_all, fold_ids
+    if "df_all" in locals():
+        del df_all
+    if "fold_ids" in locals():
+        del fold_ids
     gc.collect()
 
     if not run_aggregate:

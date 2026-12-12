@@ -6,10 +6,10 @@
 
 PROJECT_DIR   = $ENV(PWD)
 EOS_BASE      = /eos/user/m/mgeralde/SWAN_projects/Mestrado/hh2bbtautau/AffinePNN_v2/outputs
-EOS_OUTPUTS   = $(EOS_BASE)/kfold_single_dnns
+EOS_OUTPUTS   = $(EOS_BASE)/kfold_single_dnns_run_20261212
 
 executable    = $(PROJECT_DIR)/condor/run_job.sh
-arguments     = --no-gpu $(PROJECT_DIR) scripts/train.py --config configs/default.yaml --aggregate-only --require-all-folds --n-folds 5 --output-dir $(EOS_OUTPUTS)
+arguments     = --no-gpu $(PROJECT_DIR) scripts/train.py --config configs/default.yaml --models affine dnn_an --single-kappa-dnns --aggregate-only --require-all-folds --n-folds 5 --output-dir $(EOS_OUTPUTS)
 
 output        = $(PROJECT_DIR)/outputs/logs/condor_aggregate_kfold.$(ClusterId).$(ProcId).out
 error         = $(PROJECT_DIR)/outputs/logs/condor_aggregate_kfold.$(ClusterId).$(ProcId).err
